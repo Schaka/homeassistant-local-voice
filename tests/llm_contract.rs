@@ -361,12 +361,12 @@ async fn a_slot_is_saved_and_restored_by_file_name() {
     assert_eq!(restored["n_restored"], saved["n_saved"], "{restored}");
 }
 
-/// mainline answers a restore of a missing file with 400 at once. ik gives no
-/// answer at all. The hub only restores a file that exists, but a damaged file
-/// must not block it for long.
+/// Both engines answer a restore of a missing file with 400 at once. The hub
+/// only restores a file that exists, but a damaged file must not block it for
+/// long.
 #[tokio::test]
 #[ignore = "needs a real engine and a model, see the top of the file"]
-async fn restoring_a_missing_file_gives_an_error_or_no_answer_but_never_success() {
+async fn restoring_a_missing_file_gives_a_client_error() {
     let e = Engine::start().await;
     let r = e
         .http
@@ -375,10 +375,9 @@ async fn restoring_a_missing_file_gives_an_error_or_no_answer_but_never_success(
         .timeout(Duration::from_secs(5))
         .send()
         .await;
-    match (e.kind.as_str(), r) {
-        ("llamacpp", Ok(r)) => assert!(r.status().is_client_error(), "{}", r.status()),
-        ("ik", Err(err)) => assert!(err.is_timeout(), "{err}"),
-        (kind, other) => panic!("{kind}: {other:?}"),
+    match r {
+        Ok(r) => assert!(r.status().is_client_error(), "{}: {}", e.kind, r.status()),
+        Err(err) => panic!("{}: {err}", e.kind),
     }
     // The engine still works.
     assert_eq!(e.chat(false).await.status(), 200);

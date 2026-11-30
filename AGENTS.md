@@ -61,7 +61,7 @@ This file and `.agents/skills/` are the instructions for every agent. Write them
 2. A threshold needs negatives in its test set: queries that must find nothing. Without them, every gate looks good.
 3. Native libraries with their own ggml must load with `RTLD_LOCAL`, and only one backend each. `assistant-hub` asks `llama-server --list-devices` for GPUs, because Mesa's software driver is no device for ggml.
 4. Background work that uses the CPU runs on its own thread at nice 10, never on the tokio blocking pool.
-5. ik_llama.cpp needs `--ctx-checkpoints-tolerance 64` for models with recurrent layers, writes `.checkpoints` and `.tokens.json` next to each saved slot (the cache renames them with the slot file), never answers a restore of a missing file, and chooses its fastest code at compile time. Build it only with `scripts/build-ik-llama.sh` (AVX2, no `-march=native`).
+5. ik_llama.cpp needs `--ctx-checkpoints-tolerance 64` for models with recurrent layers, writes `.checkpoints` and `.tokens.json` next to each saved slot (the cache renames them with the slot file), and chooses its fastest code at compile time. Build it only with `scripts/build-ik-llama.sh` (AVX2, no `-march=native`).
 6. Local builds link the Python that PyO3 finds. If that is not the system Python, set `LD_LIBRARY_PATH` to its `lib` folder to run `target/debug/assistant-hub`.
 
 ## Set up a home
