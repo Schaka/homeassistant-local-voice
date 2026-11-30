@@ -83,7 +83,7 @@ for _ in $(seq 1 50); do
 done
 wait "$cpid" || true
 
-# ik never answers a restore of a missing file (the status is 000 after the timeout).
+# Both engines answer a restore of a missing file with 400 (000 means no answer in 5 s).
 curl -s --max-time 5 -o /dev/null -w '%{http_code}\n' -X POST "$base/slots/$slot?action=restore" -H 'Content-Type: application/json' \
     -d '{"filename":"missing.bin"}' > "$out/slot_restore_missing_status.txt" || true
 

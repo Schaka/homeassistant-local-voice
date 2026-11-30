@@ -227,8 +227,7 @@ impl SlotCache {
             .call(
                 "/slots/0?action=restore",
                 Some(json!({"filename": file})),
-                // A good file restores in well under a second. ik_llama.cpp
-                // never answers a file that it cannot read.
+                // A good file restores in well under a second.
                 Duration::from_secs(30),
             )
             .await
