@@ -21,7 +21,7 @@ ARG DEBIAN_VERSION=trixie
 # Debian ships glslc, so shaderc is not built from source.
 # ============================================================================
 FROM debian:${DEBIAN_VERSION}-slim AS audiocpp-builder
-ARG AUDIOCPP_COMMIT=9999a82e267ebf7088971ac277af77b3dd654a84
+ARG AUDIOCPP_COMMIT=dbbf1c35e602426c2a6809e6c0d21ebfc1975410
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         git cmake ninja-build g++ python3 python3-venv ca-certificates curl \
         glslc libvulkan-dev spirv-headers \
@@ -41,7 +41,7 @@ RUN ./scripts/build_linux.sh --backend vulkan --native-cpu OFF \
 # any CPU with AVX2 and FMA. scripts/build-ik-llama.sh also runs in CI.
 # ============================================================================
 FROM debian:${DEBIAN_VERSION}-slim AS ikllama-builder
-ARG IKLLAMA_COMMIT=1180df7edc2349470b651b64cade01341b52e0af
+ARG IKLLAMA_COMMIT=c9643aeba313e38bf49d03596c0c14484b2021f9
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         git cmake g++ make ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -66,7 +66,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 # ggml inside libparakeet.so or audiocpp_server.
 # ============================================================================
 FROM debian:${DEBIAN_VERSION}-slim AS llamacpp-stage
-ARG LLAMACPP_BUILD=b12649
+ARG LLAMACPP_BUILD=b12855
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates \
     && curl -fsSL "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMACPP_BUILD}/llama-${LLAMACPP_BUILD}-bin-ubuntu-vulkan-x64.tar.gz" | tar xz \
     && mv "/llama-${LLAMACPP_BUILD}" /llama.cpp \
@@ -108,7 +108,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 # the Python of the runtime base (3.13 on trixie). Its web server never runs.
 # ============================================================================
 FROM debian:${DEBIAN_VERSION}-slim AS searxng-stage
-ARG SEARXNG_COMMIT=a7163d091037cae586c444b05f22ecca162bb492
+ARG SEARXNG_COMMIT=254cb81591b13db0814f1dd2f38e20143839681a
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         python3 python3-venv git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
