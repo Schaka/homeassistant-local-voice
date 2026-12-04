@@ -63,7 +63,7 @@ Other OpenAI-compatible clients use the same URL, for example the "llama.cpp ser
 | `LLM_FAMILY` | Model | Type | Thinking |
 |---|---|---|---|
 | `ling3` | Ling-3.0-tiny | 7.9B MoE, 1.3B active per token | Yes |
-| `minicpm5` | MiniCPM5-2B (and 1B, not recommended) | 2B dense | Yes |
+| `minicpm5` | MiniCPM5-2B, MiniCPM5-15B-A2.5B (and 1B, not recommended) | 2B dense, or 15B MoE with 2.5B active per token | Yes |
 | `lfm3` | LFM3-1.7B | 1.7B dense, mostly convolution layers | Yes |
 | `qwen35` | Qwen3.5-4B | 4B dense | Yes |
 | `granite4` | Granite 4.0 H Tiny (and H Micro, not tested) | 7B MoE, about 1B active per token, mostly Mamba-2 layers | No |
@@ -78,6 +78,7 @@ The llama.cpp integration of Home Assistant sends a temperature and a top-p valu
 |---|---|---|
 | Ling-3.0-tiny | 0.7 and 1.0 (the Home Assistant defaults) | 1.0 and 0.95 |
 | MiniCPM5-2B | 0.9 and 0.95 | 0.9 and 0.95 |
+| MiniCPM5-15B-A2.5B | 0.9 and 0.95 | 1.0 and 0.95 with thinking, 0.7 and 0.8 without thinking |
 | LFM3-1.7B | 0.1 and 1.0, thinking on | 0.1 (top-p not given) |
 | Qwen3.5-4B | 0.7 and 1.0 | 1.0 and 0.95 |
 | Granite 4.0 H Tiny | 0.7 and 1.0 | 0.0 (greedy) |
@@ -95,12 +96,13 @@ The smallest supported quant is Q3. Q2, IQ2 and Q1 are not supported.
 | `inclusionAI/Ling-3.0-tiny-GGUF:Q8_0` | 8.41 GB | About 9.1 GB |
 | `openbmb/MiniCPM5-2B-GGUF:Q4_K_M` | 1.56 GB | About 4.7 GB |
 | `openbmb/MiniCPM5-2B-GGUF:Q8_0` | 2.68 GB | About 5.8 GB |
+| `openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M` | 9.12 GB | About 11.2 GB (estimate) |
 | `LiquidAI/LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | About 2 GB (estimate) |
 | `LiquidAI/LFM3-1.7B-GGUF:Q8_0` | 1.85 GB | About 2.8 GB (estimate) |
 | `unsloth/Qwen3.5-4B-GGUF:Q4_K_M` | 2.74 GB | About 4.5 GB (measured at 32k) |
 | `ibm-granite/granite-4.0-h-tiny-GGUF:Q4_K_M` | 4.23 GB | About 4.5 GB (estimate) |
 
-Add about 1.7 GB for STT and TTS (about 2.4 GB with the STT model `tdt-1.1b-q8_0`). The KV cache (the memory that holds the context) differs a lot. Ling keeps it in only 6 of its 24 layers (0.4 GiB at 64k), and LFM3 and Granite mostly use layers without a KV cache. MiniCPM5-2B needs 2.6 GiB at 64k, so `LLM_CTX=32k` halves its memory need.
+Add about 1.7 GB for STT and TTS (about 2.4 GB with the STT model `tdt-1.1b-q8_0`). The KV cache (the memory that holds the context) differs a lot. Ling keeps it in only 6 of its 24 layers (0.4 GiB at 64k), and LFM3 and Granite mostly use layers without a KV cache. MiniCPM5-2B needs 2.6 GiB at 64k and 0.65 GiB at 16k, the default of `LLM_CTX`. MiniCPM5-15B-A2.5B has 2 KV heads in each of its 28 layers and needs 1.75 GiB at 64k and 0.44 GiB at 16k.
 
 `./scripts/download-models.sh <file>.gguf` downloads the official files with a size test, for use with `LLM_MODEL_FILENAME`.
 
@@ -109,10 +111,11 @@ Add about 1.7 GB for STT and TTS (about 2.4 GB with the STT model `tdt-1.1b-q8_0
 Measured through Home Assistant on a CPU (i5-12400T), see [model-comparison.md](model-comparison.md):
 
 1. Ling-3.0-tiny Q4_K_M: the default. All answers correct, 5 to 7 s.
-2. MiniCPM5-2B Q4_K_M: good answers, smaller file. 15 to 17 s with the original template and a budget of 512 tokens, 6 s per question with a budget of 128 tokens on a Core Ultra 7 270K (see "Speed settings per family").
-3. LFM3-1.7B Q4_K_M: all answers correct. 23 to 26 s with the original template and a budget of 512 tokens, 8 s per question with the defaults on a Core Ultra 7 270K (see "Speed settings per family"). Keep its thinking on (`LLM_REASONING=on`, the default).
-4. Granite 4.0 H Tiny Q4_K_M: the fastest (3 s), but less reliable.
-5. Qwen3.5-4B Q4_K_M: correct, but 20 s.
+2. MiniCPM5-15B-A2.5B Q4_K_M: good answers, but it needs about 11 GB of memory. With thinking off, 144 of 177 answers were correct, with a median of 2.3 s per question. With a thinking budget of 128, 167 of 177 were correct, with a median of 6.2 s. Both runs used ik_llama.cpp with 8 threads of a Core Ultra 7 265K (see "MiniCPM5-15B-A2.5B" below).
+3. MiniCPM5-2B Q4_K_M: good answers, smaller file. 15 to 17 s with the original template and a budget of 512 tokens, 6 s per question with a budget of 128 tokens on a Core Ultra 7 270K (see "Speed settings per family").
+4. LFM3-1.7B Q4_K_M: all answers correct. 23 to 26 s with the original template and a budget of 512 tokens, 8 s per question with the defaults on a Core Ultra 7 270K (see "Speed settings per family"). Keep its thinking on (`LLM_REASONING=on`, the default).
+5. Granite 4.0 H Tiny Q4_K_M: the fastest (3 s), but less reliable.
+6. Qwen3.5-4B Q4_K_M: correct, but 20 s.
 
 ## Vulkan or CPU
 
@@ -139,7 +142,10 @@ ik_llama.cpp is a fork of llama.cpp with faster CPU code. It runs on the CPU onl
    |---|---|
    | Ling-3.0-tiny | `bailingmoe3` |
    | MiniCPM5-2B | `llama` |
+   | MiniCPM5-15B-A2.5B | `minicpm5_moe` |
    | LFM3-1.7B | `lfm3` |
+
+   Upstream ik_llama.cpp has no code for `minicpm5_moe`. The image builds ik_llama.cpp with `patches/ik_llama.cpp/minicpm5-moe.patch`, which adds this architecture (`scripts/build-ik-llama.sh`).
 
 3. The CPU has AVX2 and FMA.
 
@@ -185,6 +191,42 @@ The numbers are tokens per second. The option `-rtr` (repack at load) made ik_ll
 The differences in correct answers are inside the noise of 33 answers. `assistant-hub eval compare` lets a new engine replace the old one only if it is within 5 points in quality and 20 % faster per question (or 30 % faster at the first request). All three models pass.
 
 Only this one CPU was measured with ik_llama.cpp. The gain in generation speed comes from the compute part of the work, so it can be smaller on a PC with slow memory. The gain in prompt speed stays.
+
+### MiniCPM5-15B-A2.5B
+
+Intel Core Ultra 7 265K, 8 threads pinned to the 8 performance cores, CPU only, 2026-12-04. The model is `openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M`. llama.cpp is b12855. ik_llama.cpp is commit `24152da` with the change of `patches/ik_llama.cpp/minicpm5-moe.patch`. `assistant-hub eval llm --fixture home-assistant` sent the questions directly to the engine, with the command line of the server, `LLM_CTX=32k`, temperature 0.9 and top-p 0.95. The prompt has 5,558 tokens.
+
+Ten questions of the set (lights, states, weather, web search, the shopping list, a timer, a broadcast, media, a joke), two times each, thinking budget 128:
+
+| Engine | Correct | First request | Median per question | Generation |
+|---|---|---|---|---|
+| llama.cpp | 18 of 20 | 60.9 s | 9.6 s | 13.8 tokens/s |
+| ik_llama.cpp | 20 of 20 | 36.0 s | 4.6 s | 28.0 tokens/s |
+
+Generation is slower in this prompt than in a short one (23 tokens/s on llama.cpp, 27 on ik_llama.cpp), because each new token reads the KV cache of the whole prompt with 32 query heads. llama.cpp passed an empty `minutes` argument for "set a timer for 10 minutes" in both runs.
+
+All 59 questions, three times each, on ik_llama.cpp:
+
+| Thinking | Correct | First request | Median per question | 90th percentile |
+|---|---|---|---|---|
+| Budget 128 (default) | 167 of 177 | 37.6 s | 6.2 s | 10.3 s |
+| Off (`LLM_REASONING=off`) | 144 of 177 | 29.8 s | 2.3 s | 3.3 s |
+
+With budget 128, all 10 wrong answers were media controls and timers. With thinking off, 30 of the 33 wrong answers were media controls, timers and broadcasts. Home Assistant answers most media and timer commands with its local intents before the LLM, if "Prefer handling commands locally" is on. Without a limit, the model thought about 40 to 100 tokens per step for lights, states, weather and web search, and up to about 200 for timers. On 10 of the questions, three times each, no limit gave 21 of 30 correct answers with a median of 9.0 s, budget 128 gave 20 of 30 with 7.4 s, and thinking off gave 16 of 30 with 2.2 s.
+
+OpenBMB publishes a DSpark draft model for speculative decoding (`openbmb/MiniCPM5-15B-A2.5B-DSpark-GGUF`, 0.86 GB). On this CPU it makes the answers slower, so the image does not use it. Same ten questions, two times each, thinking budget 128:
+
+| Engine | Speculative decoding | Draft tokens accepted | Median per question |
+|---|---|---|---|
+| llama.cpp | none | | 9.6 s |
+| llama.cpp | DSpark, at most 2 draft tokens | 64 % | 8.6 s |
+| llama.cpp | DSpark, at most 4 draft tokens | 47 % | 9.7 s |
+| ik_llama.cpp | none | | 4.6 s |
+| ik_llama.cpp | DSpark, at most 2 draft tokens | about 50 % | 5.7 s |
+| ik_llama.cpp | DSpark with a Q8_0 draft, at most 2 draft tokens | about 70 % | 4.9 s |
+| ik_llama.cpp | n-gram (`--spec-type ngram-mod`) | about 10 % | 4.8 s |
+
+Each token picks 16 of 160 experts in each layer. One verification step of three tokens reads the experts of all three tokens and the draft model. On a CPU, that step costs almost as much as the tokens that it saves. Speculative decoding of this model is a gain only where a verification step costs little more than one token, for example on a GPU.
 
 ## Prompt cache
 
@@ -270,7 +312,7 @@ Measured on 2026-11-01 with 10 Home Assistant style questions: a question, a too
 | Ling-3.0-tiny Q4_K_M | Fix, budget 512 | 9 of 10 | 2.9 s |
 | Ling-3.0-tiny Q4_K_M | Fix, budget 128 (default) | 9 of 10 | 3.3 s |
 
-The defaults of `LLM_REASONING_BUDGET` are 64 for `lfm3`, 128 for `ling3` and `minicpm5`, and 512 for the others. The measurement of 64 for LFM3 is in "Thinking budget and quant of LFM3" below. The 7 of 10 of MiniCPM5 at 128 is one run of 10 questions. The larger test below measured no loss. Set the variable, or `--reasoning-budget` in `LLM_EXTRA_ARGS`, to choose another value. `LLM_MAX_TOKENS` (default 1024) sets the limit for one reply with `--n-predict`. As a result, a template that never closes its thinking block cannot generate until the 64k context is full. The question that all models got wrong was "turn off all the lights downstairs": they switched one room instead of the floor. The prompt of Home Assistant, with floors and areas, helps there.
+The defaults of `LLM_REASONING_BUDGET` are 64 for `lfm3`, 128 for `ling3` and `minicpm5`, and 512 for the others. The measurement of 64 for LFM3 is in "Thinking budget and quant of LFM3" below. The 7 of 10 of MiniCPM5 at 128 is one run of 10 questions. The larger test below measured no loss. Set the variable, or `--reasoning-budget` in `LLM_EXTRA_ARGS`, to choose another value. `LLM_MAX_TOKENS` (default 1024) sets the limit for one reply with `--n-predict`. As a result, a template that never closes its thinking block cannot generate until the context is full. The question that all models got wrong was "turn off all the lights downstairs": they switched one room instead of the floor. The prompt of Home Assistant, with floors and areas, helps there.
 
 The token speed was not the problem: LFM3 generated 42 tokens per second, MiniCPM5 25 and Ling 35 on this CPU. The time went into thinking. Other settings did not help:
 

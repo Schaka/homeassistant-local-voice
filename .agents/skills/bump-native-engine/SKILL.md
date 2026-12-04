@@ -23,6 +23,7 @@ The workflow "Bump pins" does this for llama.cpp, ik_llama.cpp, audio.cpp, parak
 2. `scripts/test-engine-contract.sh ik` builds the new commit and runs the contract tests. Then record the answers of the new build with `scripts/record-llm-fixtures.sh ik BINARY MODEL` and read the diff of `tests/fixtures/llm/ik/`.
 3. Run `scripts/eval-llm.sh` with `LLM_ENGINE=llamacpp` and with `LLM_ENGINE=ik` for each model in `ik_architectures` (`src/llm/engine.rs`), then `assistant-hub eval compare LLAMACPP.json IK.json`. Take a model off the list if it fails the gate. Check that the tokens read again per question stay near 100.
 4. Look at `llama-server --help` of the new build for the flags that `src/llm/ik.rs` uses. A flag that is gone stops the start, and the server then falls back to llama.cpp after two tries.
+5. `scripts/build-ik-llama.sh` applies each patch of `patches/ik_llama.cpp` to the new commit. If upstream has the code of a patch, delete the patch. If a patch does not apply, check out the new commit, apply the change by hand, and write the patch again with `git diff COMMIT > patches/ik_llama.cpp/NAME.patch` (keep the comment at the top of the file). Then run the evaluation of step 3 for the model of the patch.
 
 ## parakeet.cpp (`PARAKEET_VERSION`)
 

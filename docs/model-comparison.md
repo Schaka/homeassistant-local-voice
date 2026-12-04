@@ -16,6 +16,8 @@ All results are from 2026-10-31. They use the original chat templates of LFM3 an
 
 Set the temperature and top-p of each model in the Home Assistant agent, see [llm.md](llm.md#set-the-sampling-in-home-assistant). The other models in the results below are not supported by the image.
 
+MiniCPM5-15B-A2.5B Q4_K_M (`minicpm5`, 9.12 GB, 2.5B active parameters per token) has results from another test: the 59 questions of the set `home-assistant`, three times each, on ik_llama.cpp with 8 threads of a Core Ultra 7 265K. With thinking off, 144 of 177 answers were correct, with a median of 2.3 s per question. With a thinking budget of 128, 167 of 177 were correct, with a median of 6.2 s. It needs about 11 GB of memory, and only the patched ik_llama.cpp of the image runs it fast on a CPU. [llm.md](llm.md#minicpm5-15b-a25b) has the details.
+
 ## How the models were tested
 
 | Item | Value |
@@ -64,6 +66,7 @@ Speed on a CPU depends on the number of active parameters per token, not on the 
 | Qwen3.5-4B | 4B | Dense, with thinking |
 | Gemma 4 E4B | about 4B | Dense |
 | MiniCPM5-2B | 2B | Dense, with thinking |
+| MiniCPM5-15B-A2.5B | 2.5B | MoE, 16 of 160 experts and one shared expert per token, with thinking |
 | LFM3-1.7B | 1.7B | Dense, mostly convolution layers, with thinking |
 
 A dense model with 3B or more active parameters needs 20 s or more for an answer on this CPU. That is too slow for voice.

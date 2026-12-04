@@ -62,7 +62,8 @@ This file and `.agents/skills/` are the instructions for every agent. Write them
 3. Native libraries with their own ggml must load with `RTLD_LOCAL`, and only one backend each. `assistant-hub` asks `llama-server --list-devices` for GPUs, because Mesa's software driver is no device for ggml.
 4. Background work that uses the CPU runs on its own thread at nice 10, never on the tokio blocking pool.
 5. ik_llama.cpp needs `--ctx-checkpoints-tolerance 64` for models with recurrent layers, writes `.checkpoints` and `.tokens.json` next to each saved slot (the cache renames them with the slot file), and chooses its fastest code at compile time. Build it only with `scripts/build-ik-llama.sh` (AVX2, no `-march=native`).
-6. Local builds link the Python that PyO3 finds. If that is not the system Python, set `LD_LIBRARY_PATH` to its `lib` folder to run `target/debug/assistant-hub`.
+6. `scripts/build-ik-llama.sh` applies the patches of `patches/ik_llama.cpp` to the pinned commit. A patch holds code that upstream ik_llama.cpp does not have, for example the architecture `minicpm5_moe` of MiniCPM5-15B-A2.5B. If upstream has the code, delete the patch. If a patch does not apply to a new commit, the build stops: port the patch to that commit.
+7. Local builds link the Python that PyO3 finds. If that is not the system Python, set `LD_LIBRARY_PATH` to its `lib` folder to run `target/debug/assistant-hub`.
 
 ## Set up a home
 
@@ -94,8 +95,8 @@ Use the table "Recommendations" in [docs/hardware.md](docs/hardware.md). In shor
 
 | RAM | GPU | Settings |
 |---|---|---|
-| 8 GB | none | `STT_MODEL_FILENAME=parakeet-tdt-0.6b-v3-q4_k.gguf` (mount it), `LLM_HF_REPO=bartowski/Ling-3.0-tiny-GGUF:Q3_K_M`, `LLM_CTX=32k`, or a cloud agent |
-| 16 GB or more | none or small | Default speech models, `LLM_HF_REPO=inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M`, `LLM_CTX=32k` |
+| 8 GB | none | `STT_MODEL_FILENAME=parakeet-tdt-0.6b-v3-q4_k.gguf` (mount it), `LLM_HF_REPO=bartowski/Ling-3.0-tiny-GGUF:Q3_K_M`, or a cloud agent |
+| 16 GB or more | none or small | Default speech models, `LLM_HF_REPO=inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M` |
 | 16 GB or more | 8 GB or more | As above, plus `LLM_DEVICE=Vulkan0` and `LLM_EXTRA_ARGS=-fa off` |
 
 Without a GPU, the server runs STT and TTS on the CPU by itself.
@@ -106,7 +107,7 @@ Without a GPU, the server runs STT and TTS on the CPU by itself.
 docker run -d --name assistant-hub --restart unless-stopped \
   -p 10300:10300 \
   -v /srv/assistant-hub/llm:/models/llm \
-  -e LLM_HF_REPO=inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M -e LLM_CTX=32k \
+  -e LLM_HF_REPO=inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M \
   -e SEARCH_ENABLED=on \
   ghcr.io/schaka/homeassistant-local-voice:latest
 # With a GPU, add:  --device /dev/dri/renderD128 --group-add "$(stat -c %g /dev/dri/renderD128)"

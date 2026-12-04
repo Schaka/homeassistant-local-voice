@@ -9,7 +9,7 @@ A self-hosted voice assistant backend for Home Assistant in one container and on
 | Speech to text (STT) | [parakeet.cpp](https://github.com/mudler/parakeet.cpp) with NVIDIA Parakeet CTC 0.6B | On |
 | STT cleanup | [Hush](https://github.com/pulp-vision/Hush) removes noise and a competing speaker, such as a TV, before STT ([docs/denoise.md](docs/denoise.md)) | Off |
 | Text to speech (TTS) | [audio.cpp](https://github.com/0xShug0/audio.cpp) with PocketTTS-100M | On |
-| Conversation agent (LLM) | [llama.cpp](https://github.com/ggml-org/llama.cpp) llama-server, or [ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp) on the CPU for the models it is verified for, with Ling-3.0-tiny, MiniCPM5-2B, LFM3-1.7B and others | Off. A model setting starts it. |
+| Conversation agent (LLM) | [llama.cpp](https://github.com/ggml-org/llama.cpp) llama-server, or [ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp) on the CPU for the models it is verified for, with Ling-3.0-tiny, MiniCPM5-2B, MiniCPM5-15B-A2.5B, LFM3-1.7B and others | Off. A model setting starts it. |
 | Web search tool for the agent | [SearXNG](https://github.com/searxng/searxng), embedded as a library (no SearXNG server) | Off |
 | YouTube search (`/youtube/search`) | YouTube's own web API (InnerTube), no key | On |
 | Jellyfin search (`/jellyfin/search`) | Your Jellyfin server: the next episode of a series or a movie | Off. `JELLYFIN_URL` and `JELLYFIN_API_KEY` turn it on. |

@@ -90,12 +90,12 @@ jobs:
           path: target/engine-contract/llama-*
           key: llamacpp-${{ hashFiles('docker-bake.hcl') }}
       # ik_llama.cpp builds from source in about five minutes. The cache key
-      # holds the commit and the build script.
+      # holds the commit, the build script and its patches.
       - if: matrix.engine == 'ik'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/engine-contract/ik-*/build
-          key: ik-${{ hashFiles('docker-bake.hcl', 'scripts/build-ik-llama.sh') }}
+          key: ik-${{ hashFiles('docker-bake.hcl', 'scripts/build-ik-llama.sh', 'patches/ik_llama.cpp/*') }}
       - run: ./scripts/test-engine-contract.sh ${{ matrix.engine }}
 
   deny:

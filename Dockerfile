@@ -41,11 +41,13 @@ RUN ./scripts/build_linux.sh --backend vulkan --native-cpu OFF \
 # any CPU with AVX2 and FMA. scripts/build-ik-llama.sh also runs in CI.
 # ============================================================================
 FROM debian:${DEBIAN_VERSION}-slim AS ikllama-builder
-ARG IKLLAMA_COMMIT=c9643aeba313e38bf49d03596c0c14484b2021f9
+ARG IKLLAMA_COMMIT=24152da2357bbf849558d698f567f5c8616008e8
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         git cmake g++ make ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY scripts/build-ik-llama.sh /build-ik-llama.sh
+# the script reads the patches from ../patches next to itself
+COPY patches/ik_llama.cpp /patches/ik_llama.cpp
 RUN /build-ik-llama.sh "${IKLLAMA_COMMIT}" /ik_llama.cpp
 
 # ============================================================================

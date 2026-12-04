@@ -167,6 +167,7 @@ impl EngineChoice {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ctx {
+    K16,
     K32,
     K64,
     K128,
@@ -176,16 +177,18 @@ pub enum Ctx {
 impl Ctx {
     pub fn parse(value: &str) -> Result<Self> {
         Ok(match value {
+            "16k" => Self::K16,
             "32k" => Self::K32,
             "64k" => Self::K64,
             "128k" => Self::K128,
             "256k" => Self::K256,
-            other => bail!("unknown LLM_CTX={other} (expected 32k, 64k, 128k or 256k)"),
+            other => bail!("unknown LLM_CTX={other} (expected 16k, 32k, 64k, 128k or 256k)"),
         })
     }
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::K16 => "16k",
             Self::K32 => "32k",
             Self::K64 => "64k",
             Self::K128 => "128k",
@@ -508,7 +511,8 @@ impl Config {
                 format!("set LLM_FAMILY (ling3, minicpm5, lfm3, qwen35 or granite4) for {detect_from}")
             })?,
         };
-        let ctx = Ctx::parse(&var_or("LLM_CTX", "64k"))?;
+        // a Home Assistant prompt with all tools has 4,500 to 8,000 tokens, so 16k leaves room for a conversation
+        let ctx = Ctx::parse(&var_or("LLM_CTX", "16k"))?;
         if ctx == Ctx::K256 && !matches!(family, Family::Ling3 | Family::Lfm3) {
             bail!("LLM_CTX=256k is only supported for LLM_FAMILY=ling3 or lfm3 (others: max 128k)");
         }
@@ -633,6 +637,10 @@ mod tests {
             Some(Family::Ling3)
         );
         assert_eq!(Family::detect("MiniCPM5-2B-Q4_K_M.gguf"), Some(Family::Minicpm5));
+        assert_eq!(
+            Family::detect("openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M"),
+            Some(Family::Minicpm5)
+        );
         assert_eq!(Family::detect("LiquidAI/LFM3-1.7B-GGUF"), Some(Family::Lfm3));
         assert_eq!(Family::detect("Qwen3.5-4B.gguf"), Some(Family::Qwen35));
         assert_eq!(Family::detect("granite-4.0-h-tiny.gguf"), Some(Family::Granite4));
@@ -719,7 +727,7 @@ mod tests {
         assert_eq!(c.server_bin, PathBuf::from("/opt/llama.cpp/llama-server"));
         assert_eq!(c.device, "none");
         assert_eq!(c.gpu_layers, "auto");
-        assert_eq!(c.ctx, Ctx::K64);
+        assert_eq!(c.ctx, Ctx::K16);
         assert!(c.reasoning);
         assert_eq!(c.reasoning_budget, "128");
         assert_eq!(c.max_tokens, 1024);
@@ -783,7 +791,8 @@ mod tests {
         assert_eq!(ctx("minicpm5", "128k").unwrap().unwrap().ctx, Ctx::K128);
         assert_eq!(ctx("minicpm5", "32k").unwrap().unwrap().ctx, Ctx::K32);
         assert!(format!("{:#}", ctx("minicpm5", "256k").unwrap_err()).contains("only supported"));
-        assert!(format!("{:#}", ctx("ling3", "16k").unwrap_err()).contains("unknown LLM_CTX=16k"));
+        assert_eq!(ctx("ling3", "16k").unwrap().unwrap().ctx, Ctx::K16);
+        assert!(format!("{:#}", ctx("ling3", "8k").unwrap_err()).contains("unknown LLM_CTX=8k"));
     }
 
     #[test]

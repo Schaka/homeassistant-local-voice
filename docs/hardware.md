@@ -93,10 +93,10 @@ Two rules give a good estimate:
 
 | Hardware | STT | TTS | LLM | Notes |
 |---|---|---|---|---|
-| Old office PC: Core i5 or i7, 4th to 7th generation, 16 GB, no GPU | `tdt-0.6b-v3-q4_k` on the CPU | Default, on the CPU | Ling-3.0-tiny Q4_K_M, `LLM_CTX=32k` | Simple commands do not need the LLM (see below). Answers from the LLM take 10 to 30 s (estimate). |
-| Same PC with 8 GB | `tdt-0.6b-v3-q4_k` | Default | Ling-3.0-tiny Q3_K_M at `LLM_CTX=32k`, or a cloud model | Q3_K_M needs about 4.4 GB. It was not part of the quality test. |
-| Mini PC with N100 or N150, 16 GB | `tdt-0.6b-v3-q4_k`, on the iGPU or the CPU | Default | Ling-3.0-tiny Q4_K_M, `LLM_CTX=32k` | The iGPU can take STT and TTS, so the 4 CPU cores stay free for the LLM. |
-| Desktop or small server, 8th generation Core or Ryzen and newer, 16 to 32 GB | `tdt-0.6b-v3-q8_0` | Default | Ling-3.0-tiny Q4_K_M, `LLM_CTX=64k` | The reference setup: 5 to 7 s per answer on a 12th-generation Core |
+| Old office PC: Core i5 or i7, 4th to 7th generation, 16 GB, no GPU | `tdt-0.6b-v3-q4_k` on the CPU | Default, on the CPU | Ling-3.0-tiny Q4_K_M | Simple commands do not need the LLM (see below). Answers from the LLM take 10 to 30 s (estimate). |
+| Same PC with 8 GB | `tdt-0.6b-v3-q4_k` | Default | Ling-3.0-tiny Q3_K_M, or a cloud model | Q3_K_M needs about 4.4 GB. It was not part of the quality test. |
+| Mini PC with N100 or N150, 16 GB | `tdt-0.6b-v3-q4_k`, on the iGPU or the CPU | Default | Ling-3.0-tiny Q4_K_M | The iGPU can take STT and TTS, so the 4 CPU cores stay free for the LLM. |
+| Desktop or small server, 8th generation Core or Ryzen and newer, 16 to 32 GB | `tdt-0.6b-v3-q8_0` | Default | Ling-3.0-tiny Q4_K_M | The reference setup: 5 to 7 s per answer on a 12th-generation Core |
 | Any of the above with an old 2 GB GPU (for example an AMD R7 250) | Default, on the GPU | Default, on the GPU | Ling-3.0-tiny on the CPU | The LLM does not fit next to speech in 2 GB. See [hardware-notes.md](hardware-notes.md). |
 | A GPU with 8 GB or more | `tdt-1.1b-q8_0` | `bf16` | Ling-3.0-tiny Q4_K_M with `LLM_DEVICE=Vulkan0` and `LLM_EXTRA_ARGS=-fa off` | Not measured. A dedicated GPU with enough memory is usually much faster than a CPU. |
 
@@ -110,7 +110,7 @@ On a CPU, a smaller quant makes the reply only a little faster. From Q4_K_M to Q
 2. Add sentence triggers for frequent requests ("good night", "play some jazz"). An automation with a conversation trigger answers without the LLM. [home-assistant.md](home-assistant.md) has examples.
 3. Expose only the entities that you want to control by voice. Each exposed entity and each tool adds tokens to the prompt. A shorter prompt makes the first request and each tool call faster.
 4. Keep `LLM_SLOT_CACHE=on` and mount `/models/llm` writable, so a restart does not cost a full prefill.
-5. Use `LLM_CTX=32k`. An Assist conversation is far below 32k tokens, and the smaller context needs less memory.
+5. Keep `LLM_CTX=16k`, the default. A Home Assistant prompt with all tools has 4,500 to 8,000 tokens, so 16k leaves room for a conversation. A larger context needs more memory.
 6. If answers still take too long, try `LLM_REASONING=off`. The model then answers without thinking. This was not part of the quality test, so test your own common requests.
 
 ## Measure your own machine

@@ -71,6 +71,7 @@ pub(crate) fn preset(cfg: &LlmConfig) -> Vec<String> {
 
 pub(crate) fn ctx_args(cfg: &LlmConfig) -> Vec<String> {
     let v: &[&str] = match (cfg.ctx, cfg.family) {
+        (Ctx::K16, _) => &["-c", "16384"],
         (Ctx::K32, _) => &["-c", "32768"],
         (Ctx::K64, _) => &["-c", "65536"],
         (Ctx::K128, _) => &["-c", "131072"],
@@ -473,6 +474,7 @@ mod tests {
             };
             args(&c)
         };
+        assert!(ctx(Family::Lfm3, Ctx::K16).contains(" -c 16384 "));
         assert!(ctx(Family::Lfm3, Ctx::K32).contains(" -c 32768 "));
         assert!(ctx(Family::Lfm3, Ctx::K64).contains(" -c 65536 "));
         assert!(ctx(Family::Lfm3, Ctx::K128).contains(" -c 131072 "));
@@ -523,7 +525,7 @@ mod tests {
             Family::Qwen35,
             Family::Granite4,
         ];
-        let ctxs = [Ctx::K32, Ctx::K64, Ctx::K128, Ctx::K256];
+        let ctxs = [Ctx::K16, Ctx::K32, Ctx::K64, Ctx::K128, Ctx::K256];
         let sources = [
             LlmSource::File("/models/llm/x.gguf".into()),
             LlmSource::HfRepo("org/Model-GGUF:Q4_K_M".into()),
@@ -568,8 +570,8 @@ mod tests {
                                     assert_eq!(has("--offline"), offline, "{ctx_}");
                                 }
                             }
-                            let size =
-                                ["32768", "65536", "131072", "262144"][ctxs.iter().position(|x| *x == ctx).unwrap()];
+                            let size = ["16384", "32768", "65536", "131072", "262144"]
+                                [ctxs.iter().position(|x| *x == ctx).unwrap()];
                             assert!(a.contains(&format!(" -c {size} ")), "{ctx_}");
                             n += 1;
                         }
@@ -577,7 +579,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(n, 5 * 2 * 4 * 2 * 2);
+        assert_eq!(n, 5 * 2 * 5 * 2 * 2);
     }
 
     const LLAMACPP_FLAGS: &str = include_str!("../../tests/fixtures/llm/llamacpp/help_flags.txt");
@@ -614,7 +616,7 @@ mod tests {
             Family::Granite4,
         ] {
             for reasoning in [true, false] {
-                for ctx in [Ctx::K32, Ctx::K64, Ctx::K128, Ctx::K256] {
+                for ctx in [Ctx::K16, Ctx::K32, Ctx::K64, Ctx::K128, Ctx::K256] {
                     for source in [
                         LlmSource::File("/m.gguf".into()),
                         LlmSource::HfRepo("org/Model-GGUF:Q4_K_M".into()),

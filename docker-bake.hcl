@@ -73,7 +73,7 @@ variable "STT_MODEL_NAME" { default = "parakeet-ctc-0.6b" }
 # LLM_HF_REPO (docs/llm.md).
 variable "LLAMACPP_BUILD" { default = "b12855" }
 # ik_llama.cpp runs the LLM on the CPU, built from this commit (AVX2, no AVX-512).
-variable "IKLLAMA_COMMIT" { default = "c9643aeba313e38bf49d03596c0c14484b2021f9" }
+variable "IKLLAMA_COMMIT" { default = "24152da2357bbf849558d698f567f5c8616008e8" }
 # Pinned sources. The workflow "Bump pins" opens a pull request for each newer
 # upstream version (scripts/bump-pins.sh). Test the image before you merge it.
 variable "AUDIOCPP_COMMIT" { default = "dbbf1c35e602426c2a6809e6c0d21ebfc1975410" }
