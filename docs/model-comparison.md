@@ -8,7 +8,7 @@ All results are from 2026-10-31. They use the original chat templates of LFM3 an
 
 | Rank | Model | `LLM_FAMILY` | Correct answers | Median time | Use it when |
 |---|---|---|---|---|---|
-| 1 | Ling-3.0-tiny Q4_K_M | `ling3` | 23 of 23 | 5 to 7 s | Default. Fast and reliable on a CPU. |
+| 1 | Ling-3.0-tiny Q4_K_M | `ling3` | 23 of 23 | 5 to 7 s | Recommended for 8 to 16 GB of RAM and older CPUs. Fast and reliable on a CPU. |
 | 2 | MiniCPM5-2B Q4_K_M | `minicpm5` | 24 of 25 | 15 to 17 s | You want a smaller file (1.56 GB) and accept a slower answer. For a question about the shopping list, it sometimes adds an item to it. |
 | 3 | LFM3-1.7B Q4_K_M | `lfm3` | 25 of 25 | 23 to 26 s | You have little memory (1.1 GB file). Keep its thinking on: without thinking, it failed often. |
 | 4 | Granite 4.0 H Tiny Q4_K_M | `granite4` | 21 of 23 | 3 s | Speed matters more than reliability. It sometimes answers without checking (a wrong date, a wrong rain forecast). |
@@ -16,7 +16,7 @@ All results are from 2026-10-31. They use the original chat templates of LFM3 an
 
 Set the temperature and top-p of each model in the Home Assistant agent, see [llm.md](llm.md#set-the-sampling-in-home-assistant). The other models in the results below are not supported by the image.
 
-MiniCPM5-15B-A2.5B Q4_K_M (`minicpm5`, 9.12 GB, 2.5B active parameters per token) has results from another test: the 59 questions of the set `home-assistant`, three times each, on ik_llama.cpp with 8 threads of a Core Ultra 7 265K. With thinking off, 144 of 177 answers were correct, with a median of 2.3 s per question. With a thinking budget of 128, 167 of 177 were correct, with a median of 6.2 s. It needs about 11 GB of memory, and only the patched ik_llama.cpp of the image runs it fast on a CPU. [llm.md](llm.md#minicpm5-15b-a25b) has the details.
+MiniCPM5-15B-A2.5B Q4_K_M (`minicpm5`, 9.12 GB, 2.5B active parameters per token) is the other recommended model, for machines with 24 GB of RAM or more. Its results come from another test: the 59 questions of the set `home-assistant`, three times each, on ik_llama.cpp with 8 threads of a Core Ultra 7 265K. With thinking off, 144 of 177 answers were correct, with a median of 2.3 s per question. With a thinking budget of 128, 167 of 177 were correct, with a median of 6.2 s. It needs about 11 GB of memory, and only the patched ik_llama.cpp of the image runs it fast on a CPU. [llm.md](llm.md#minicpm5-15b-a25b) has the details.
 
 ## How the models were tested
 
@@ -36,7 +36,7 @@ MiniCPM5-15B-A2.5B Q4_K_M (`minicpm5`, 9.12 GB, 2.5B active parameters per token
 
 | Model | File | Round 1 | Round 2 | Median time | Result |
 |---|---|---|---|---|---|
-| Ling-3.0-tiny Q4_K_M, patched template | 4.82 GB | 13 of 13 | 10 of 10 | 5 to 7 s | Default. The most reliable. |
+| Ling-3.0-tiny Q4_K_M, patched template | 4.82 GB | 13 of 13 | 10 of 10 | 5 to 7 s | Recommended. The most reliable. |
 | Granite 4.0 H Tiny Q4_K_M | 4.23 GB | 13 of 13 | 8 of 10 | 3 s | Fastest. Wrong date and wrong rain answer in round 2. |
 | Granite 4.0 H Tiny Q8_0 | 7.39 GB | 13 of 13 | 8 of 12 | 3.5 to 4 s | Not better than Q4. Wrong date, did not find exposed lights. |
 | Qwen3.5-4B Q4_K_M | 2.74 GB | 13 of 13 | not run | 20.5 s | Correct, but 4 times slower than Ling |

@@ -91,12 +91,13 @@ Without `avx2` and `fma`, the image does not run. Tell the user and stop.
 
 ### Step 2: choose the models
 
-Use the table "Recommendations" in [docs/hardware.md](docs/hardware.md). In short:
+Use the table "Recommendations" in [docs/hardware.md](docs/hardware.md). Ling-3.0-tiny and MiniCPM5-15B-A2.5B are the two recommended models. Tell the user both options for their hardware and let the user choose. In short:
 
 | RAM | GPU | Settings |
 |---|---|---|
 | 8 GB | none | `STT_MODEL_FILENAME=parakeet-tdt-0.6b-v3-q4_k.gguf` (mount it), `LLM_HF_REPO=bartowski/Ling-3.0-tiny-GGUF:Q3_K_M`, or a cloud agent |
 | 16 GB or more | none or small | Default speech models, `LLM_HF_REPO=inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M` |
+| 24 GB or more, 12th-generation Core or newer | none or small | Default speech models, `LLM_HF_REPO=openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M`, and `LLM_REASONING=off` if speed matters more than the last correct answers. Or Ling as above. |
 | 16 GB or more | 8 GB or more | As above, plus `LLM_DEVICE=Vulkan0` and `LLM_EXTRA_ARGS=-fa off` |
 
 Without a GPU, the server runs STT and TTS on the CPU by itself.
@@ -143,7 +144,7 @@ curl -s -H "Authorization: Bearer $T" -X POST $HA/api/config/config_entries/flow
 
 The llama.cpp entry holds the agents as subentries. Add one with `POST $HA/api/config/config_entries/subentries/flow` and `{"handler":["<entry_id>","conversation"]}`. To change the prompt or the options later, add `"subentry_id":"<id>","source":"reconfigure"`. Set these options:
 
-1. Recommended settings off, temperature 0.7, top-p 1.0 (Ling-3.0-tiny).
+1. Recommended settings off. Temperature and top-p: 0.7 and 1.0 for Ling-3.0-tiny, 0.9 and 0.95 for MiniCPM5-15B-A2.5B.
 2. LLM APIs: `assist`, plus the MCP entry if you added it.
 3. The prompt: [examples/home-assistant/prompt.txt](examples/home-assistant/prompt.txt), adapted to the home.
 

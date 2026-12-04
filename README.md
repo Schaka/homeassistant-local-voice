@@ -56,6 +56,7 @@ Without a GPU, leave out the `--device` and `--group-add` lines. Speech then run
 | STT and TTS with the default models | About 1.7 GB of GPU memory (or RAM on an iGPU), so a 2 GB GPU is enough. On the CPU: about 1.4 GB of RAM. |
 | Plus Ling-3.0-tiny Q4_K_M at 64k context, on the CPU | About 5 GB of RAM |
 | Plus Granite 4.0 H Tiny Q4_K_M at 64k context, on the CPU | About 4.5 GB of RAM (estimate: the file is 4.23 GB) |
+| Plus MiniCPM5-15B-A2.5B Q4_K_M at 16k context, on the CPU | About 10 GB of RAM (estimate: the file is 9.12 GB) |
 
 [docs/llm.md](docs/llm.md) has the full table for each model and quant. [docs/hardware.md](docs/hardware.md) recommends models for each kind of hardware, from a 4th-generation Core i5 to a GPU server.
 

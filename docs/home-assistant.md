@@ -29,7 +29,7 @@ If you use a cloud model, skip this step. [llm.md](llm.md) compares the options.
 3. Add a conversation agent and select the model.
 4. Open the options of the agent:
    1. Turn off "Recommended model settings".
-   2. Set the temperature and top-p of your model ([llm.md](llm.md#set-the-sampling-in-home-assistant)). For Ling-3.0-tiny, 0.7 and 1.0 worked best.
+   2. Set the temperature and top-p of your model ([llm.md](llm.md#set-the-sampling-in-home-assistant)). For Ling-3.0-tiny, 0.7 and 1.0 worked best. For MiniCPM5-15B-A2.5B, the tests used 0.9 and 0.95.
    3. Under "Control Home Assistant", select "Assist". If you use the MCP server of step 4, add it too.
    4. Replace the prompt with [examples/home-assistant/prompt.txt](../examples/home-assistant/prompt.txt) and adapt it to your home.
 

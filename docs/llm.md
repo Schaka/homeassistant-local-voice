@@ -27,7 +27,7 @@ The image contains two programs named llama-server: the one of llama.cpp (prebui
 
 ### 1. Choose a model
 
-Set one of these two variables, not both:
+Ling-3.0-tiny and MiniCPM5-15B-A2.5B are the recommended models, see [Which model to use](#which-model-to-use). Set one of these two variables, not both:
 
 | Variable | Example | Effect |
 |---|---|---|
@@ -108,10 +108,13 @@ Add about 1.7 GB for STT and TTS (about 2.4 GB with the STT model `tdt-1.1b-q8_0
 
 ## Which model to use
 
-Measured through Home Assistant on a CPU (i5-12400T), see [model-comparison.md](model-comparison.md):
+Two models are the recommended choices. Each one works well within its limits, and you choose by the memory and the CPU of your machine:
 
-1. Ling-3.0-tiny Q4_K_M: the default. All answers correct, 5 to 7 s.
-2. MiniCPM5-15B-A2.5B Q4_K_M: good answers, but it needs about 11 GB of memory. With thinking off, 144 of 177 answers were correct, with a median of 2.3 s per question. With a thinking budget of 128, 167 of 177 were correct, with a median of 6.2 s. Both runs used ik_llama.cpp with 8 threads of a Core Ultra 7 265K (see "MiniCPM5-15B-A2.5B" below).
+1. Ling-3.0-tiny Q4_K_M (4.82 GB file, 1.3B active parameters per token): for 8 to 16 GB of RAM and for older CPUs. All answers were correct in the test of [model-comparison.md](model-comparison.md), with 5 to 7 s per answer on an i5-12400T. It thinks before each answer (budget 128).
+2. MiniCPM5-15B-A2.5B Q4_K_M (9.12 GB file, 2.5B active parameters per token): for 24 GB of RAM or more and a recent CPU. It needs about 11 GB of memory and gives more correct answers. With thinking off (`LLM_REASONING=off`), 144 of 177 answers of the set `home-assistant` were correct, with a median of 2.3 s per question. With a thinking budget of 128 (the default), 167 of 177 were correct, with a median of 6.2 s. Both runs used ik_llama.cpp with 8 threads of a Core Ultra 7 265K (see "MiniCPM5-15B-A2.5B" below). It reads about 1.7 times as many bytes per token as Ling, so on a PC with slow memory it generates more slowly than Ling (estimate).
+
+The other supported models, measured through Home Assistant on an i5-12400T:
+
 3. MiniCPM5-2B Q4_K_M: good answers, smaller file. 15 to 17 s with the original template and a budget of 512 tokens, 6 s per question with a budget of 128 tokens on a Core Ultra 7 270K (see "Speed settings per family").
 4. LFM3-1.7B Q4_K_M: all answers correct. 23 to 26 s with the original template and a budget of 512 tokens, 8 s per question with the defaults on a Core Ultra 7 270K (see "Speed settings per family"). Keep its thinking on (`LLM_REASONING=on`, the default).
 5. Granite 4.0 H Tiny Q4_K_M: the fastest (3 s), but less reliable.

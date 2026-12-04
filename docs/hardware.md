@@ -73,6 +73,8 @@ Ling-3.0-tiny Q4_K_M (7.9B parameters, 1.3B active per token), a voice prompt of
 
 The first request after a change of the prompt prefills the full prompt: about 45 s on this CPU. The prompt cache keeps it across restarts ([llm.md](llm.md#prompt-cache)).
 
+MiniCPM5-15B-A2.5B Q4_K_M on ik_llama.cpp, an i9-13900K with DDR5 and a Home Assistant prompt of 8,071 tokens (2026-12-04): prefill 216 tokens/s, generation 37 to 38 tokens/s on a short prompt, 2.6 to 7.4 s per answer with the prompt cache and thinking off.
+
 ## Estimate: the LLM on older CPUs
 
 Two rules give a good estimate:
@@ -96,7 +98,8 @@ Two rules give a good estimate:
 | Old office PC: Core i5 or i7, 4th to 7th generation, 16 GB, no GPU | `tdt-0.6b-v3-q4_k` on the CPU | Default, on the CPU | Ling-3.0-tiny Q4_K_M | Simple commands do not need the LLM (see below). Answers from the LLM take 10 to 30 s (estimate). |
 | Same PC with 8 GB | `tdt-0.6b-v3-q4_k` | Default | Ling-3.0-tiny Q3_K_M, or a cloud model | Q3_K_M needs about 4.4 GB. It was not part of the quality test. |
 | Mini PC with N100 or N150, 16 GB | `tdt-0.6b-v3-q4_k`, on the iGPU or the CPU | Default | Ling-3.0-tiny Q4_K_M | The iGPU can take STT and TTS, so the 4 CPU cores stay free for the LLM. |
-| Desktop or small server, 8th generation Core or Ryzen and newer, 16 to 32 GB | `tdt-0.6b-v3-q8_0` | Default | Ling-3.0-tiny Q4_K_M | The reference setup: 5 to 7 s per answer on a 12th-generation Core |
+| Desktop or small server, 8th generation Core or Ryzen and newer, 16 GB | `tdt-0.6b-v3-q8_0` | Default | Ling-3.0-tiny Q4_K_M | The reference setup: 5 to 7 s per answer on a 12th-generation Core |
+| Desktop or small server, 12th generation Core or newer, 24 GB or more | `tdt-0.6b-v3-q8_0` | Default | MiniCPM5-15B-A2.5B Q4_K_M, with `LLM_REASONING=off` for speed or thinking on for the most correct answers. Ling-3.0-tiny Q4_K_M also works here. | More correct answers than Ling. Without thinking, 2.3 s per answer on a Core Ultra 7 265K. It needs about 11 GB for the LLM ([llm.md](llm.md#minicpm5-15b-a25b)). |
 | Any of the above with an old 2 GB GPU (for example an AMD R7 250) | Default, on the GPU | Default, on the GPU | Ling-3.0-tiny on the CPU | The LLM does not fit next to speech in 2 GB. See [hardware-notes.md](hardware-notes.md). |
 | A GPU with 8 GB or more | `tdt-1.1b-q8_0` | `bf16` | Ling-3.0-tiny Q4_K_M with `LLM_DEVICE=Vulkan0` and `LLM_EXTRA_ARGS=-fa off` | Not measured. A dedicated GPU with enough memory is usually much faster than a CPU. |
 
