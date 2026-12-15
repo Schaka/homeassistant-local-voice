@@ -59,8 +59,6 @@ impl ActiveEngine {
 /// The `general.architecture` values of the model files that ik_llama.cpp
 /// runs as well as llama.cpp, per family. The evaluation of docs/llm.md found
 /// them. A family or an architecture that is not here runs on llama.cpp.
-/// `minicpm5_moe` (MiniCPM5-15B-A2.5B) exists in ik_llama.cpp only through
-/// patches/ik_llama.cpp/minicpm5-moe.patch.
 pub fn ik_architectures(family: Family) -> &'static [&'static str] {
     match family {
         Family::Ling3 => &["bailingmoe3"],

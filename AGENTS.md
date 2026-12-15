@@ -62,7 +62,7 @@ This file and `.agents/skills/` are the instructions for every agent. Write them
 3. Native libraries with their own ggml must load with `RTLD_LOCAL`, and only one backend each. `assistant-hub` asks `llama-server --list-devices` for GPUs, because Mesa's software driver is no device for ggml.
 4. Background work that uses the CPU runs on its own thread at nice 10, never on the tokio blocking pool.
 5. ik_llama.cpp needs `--ctx-checkpoints-tolerance 64` for models with recurrent layers, writes `.checkpoints` and `.tokens.json` next to each saved slot (the cache renames them with the slot file), and chooses its fastest code at compile time. Build it only with `scripts/build-ik-llama.sh` (AVX2, no `-march=native`).
-6. `scripts/build-ik-llama.sh` applies the patches of `patches/ik_llama.cpp` to the pinned commit. A patch holds code that upstream ik_llama.cpp does not have, for example the architecture `minicpm5_moe` of MiniCPM5-15B-A2.5B. If upstream has the code, delete the patch. If a patch does not apply to a new commit, the build stops: port the patch to that commit.
+6. `scripts/build-ik-llama.sh` applies the patches of `patches/ik_llama.cpp` to the pinned commit. A patch holds code that upstream ik_llama.cpp does not have, for example a model architecture. If upstream has the code, delete the patch. If a patch does not apply to a new commit, the build stops: port the patch to that commit.
 7. Local builds link the Python that PyO3 finds. If that is not the system Python, set `LD_LIBRARY_PATH` to its `lib` folder to run `target/debug/assistant-hub`.
 
 ## Set up a home

@@ -148,7 +148,7 @@ ik_llama.cpp is a fork of llama.cpp with faster CPU code. It runs on the CPU onl
    | MiniCPM5-15B-A2.5B | `minicpm5_moe` |
    | LFM3-1.7B | `lfm3` |
 
-   Upstream ik_llama.cpp has no code for `minicpm5_moe`. The image builds ik_llama.cpp with `patches/ik_llama.cpp/minicpm5-moe.patch`, which adds this architecture (`scripts/build-ik-llama.sh`).
+   For `minicpm5_moe`, llama.cpp adds a selection bias of the model to the router scores and ik_llama.cpp does not, so the two engines choose some different experts. Both give the same result in the Assist evaluation (AMD Ryzen 7 7840HS, 8 threads, `openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M`, one pass, 2026-12-15).
 
 3. The CPU has AVX2 and FMA.
 
@@ -197,7 +197,7 @@ Only this one CPU was measured with ik_llama.cpp. The gain in generation speed c
 
 ### MiniCPM5-15B-A2.5B
 
-Intel Core Ultra 7 265K, 8 threads pinned to the 8 performance cores, CPU only, 2026-12-04. The model is `openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M`. llama.cpp is b12855. ik_llama.cpp is commit `24152da` with the change of `patches/ik_llama.cpp/minicpm5-moe.patch`. `assistant-hub eval llm --fixture home-assistant` sent the questions directly to the engine, with the command line of the server, `LLM_CTX=32k`, temperature 0.9 and top-p 0.95. The prompt has 5,558 tokens.
+Intel Core Ultra 7 265K, 8 threads pinned to the 8 performance cores, CPU only, 2026-12-04. The model is `openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M`. llama.cpp is b12855. ik_llama.cpp is commit `24152da` with code for `minicpm5_moe` that uses the selection bias. `assistant-hub eval llm --fixture home-assistant` sent the questions directly to the engine, with the command line of the server, `LLM_CTX=32k`, temperature 0.9 and top-p 0.95. The prompt has 5,558 tokens.
 
 Ten questions of the set (lights, states, weather, web search, the shopping list, a timer, a broadcast, media, a joke), two times each, thinking budget 128:
 

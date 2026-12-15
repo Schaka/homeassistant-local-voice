@@ -71,14 +71,14 @@ variable "STT_MODEL_NAME" { default = "parakeet-ctc-0.6b" }
 # Optional conversation agent. llama.cpp is a pinned prebuilt Vulkan release.
 # No LLM model is baked by default. Mount one under /models/llm or set
 # LLM_HF_REPO (docs/llm.md).
-variable "LLAMACPP_BUILD" { default = "b13043" }
+variable "LLAMACPP_BUILD" { default = "b13269" }
 # ik_llama.cpp runs the LLM on the CPU, built from this commit (AVX2, no AVX-512).
-variable "IKLLAMA_COMMIT" { default = "d4d74c52acccec14581266c0f63c75b8b567f17f" }
+variable "IKLLAMA_COMMIT" { default = "cbccaf356e139553a06ad11f0ff22e77378ab524" }
 # Pinned sources. The workflow "Bump pins" opens a pull request for each newer
 # upstream version (scripts/bump-pins.sh). Test the image before you merge it.
-variable "AUDIOCPP_COMMIT" { default = "2d58fb251e4eb396f2b07f25c60d2fde16cd633c" }
+variable "AUDIOCPP_COMMIT" { default = "6551c280ba8a41a5dd3418e1403d8da900e63d1b" }
 variable "PARAKEET_VERSION" { default = "v0.6.1" }
-variable "SEARXNG_COMMIT" { default = "41017942909eb759cf3f0ed820d7b8001582ef0a" }
+variable "SEARXNG_COMMIT" { default = "24d2ed53d4df3d2693700beae5c2db3a610e67e3" }
 # Hush (STT_DENOISE=hush): the libweya_nc source commit and the model bundle.
 # A new model revision needs its new SHA-256 and a new test (docs/denoise.md).
 variable "HUSH_COMMIT" { default = "9f6414e91461a8f4bdf9840c0cdcdcb7da986339" }
