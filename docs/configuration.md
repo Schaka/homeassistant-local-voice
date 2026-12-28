@@ -129,10 +129,10 @@ The Dockerfile bakes models and pins versions with these arguments. `docker-bake
 | `LLM_MODEL_URL` | empty | LLM file to bake into the image. Empty bakes none. |
 | `LLM_MODEL_FILENAME` | empty | File name of the baked LLM |
 | `LLM_FAMILY` | empty | Default of the variable `LLM_FAMILY` |
-| `LLAMACPP_BUILD` | `b13269` | llama.cpp release that the image contains |
-| `IKLLAMA_COMMIT` | `cbccaf356e139553a06ad11f0ff22e77378ab524` | ik_llama.cpp commit that the image builds, with the patches of `patches/ik_llama.cpp` |
-| `SEARXNG_COMMIT` | `24d2ed53d4df3d2693700beae5c2db3a610e67e3` | SearXNG commit that the image contains |
-| `AUDIOCPP_COMMIT` | `6551c280ba8a41a5dd3418e1403d8da900e63d1b` | audio.cpp commit that the image builds |
+| `LLAMACPP_BUILD` | `b13753` | llama.cpp release that the image contains |
+| `IKLLAMA_COMMIT` | `4502d8ede3013217de369d95cf4f34457e0fab95` | ik_llama.cpp commit that the image builds, with the patches of `patches/ik_llama.cpp` |
+| `SEARXNG_COMMIT` | `34c191342322802232b0769e07c3bf5c48e22a93` | SearXNG commit that the image contains |
+| `AUDIOCPP_COMMIT` | `b9cd5577d44068dba330c61a09f83f6626ba8d07` | audio.cpp commit that the image builds |
 | `PARAKEET_VERSION` | `v0.6.1` | parakeet.cpp release that the image contains |
 | `HUSH_COMMIT` | `9f6414e91461a8f4bdf9840c0cdcdcb7da986339` | Hush commit that the image builds `libweya_nc.so` from |
 | `HUSH_MODEL_REVISION` | `a55d932cbf6344d284ac985f21e7f6e5bc4d38a5` | Revision of `weya-ai/hush` on Hugging Face for the model bundle |
