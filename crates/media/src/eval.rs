@@ -9,7 +9,7 @@
 //! ```
 //!
 //! The labeled queries below fit the library of the author. For another
-//! library, set `EVAL_CASES` to a file with one case per line:
+//! library, set `EVAL_CASES` to the absolute path of a file with one case per line:
 //! `category|query|expected title prefix` (empty prefix: must find nothing,
 //! `title#SxE` for an episode).
 

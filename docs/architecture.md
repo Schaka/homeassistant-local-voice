@@ -122,7 +122,7 @@ The Dockerfile has these stages, all on Debian 13 "trixie":
 
 | Workflow | Runs on | Jobs |
 |---|---|---|
-| `ci.yml` | Every push to a branch, every pull request, manual, and from `bump-pins.yml` | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, a release build (all `--locked`), `cargo deny check all` (RustSec advisories, licenses, bans, sources), and the contract tests of llama.cpp and ik_llama.cpp (`engine-contract`) |
+| `ci.yml` | Every pull request, from `image.yml`, manual, and from `bump-pins.yml` | `cargo fmt --check`, the size limit of the Rust files, `cargo clippy -D warnings`, `cargo test` (all `--locked`), the Rust stage of the image, the contract tests of llama.cpp and ik_llama.cpp (`engine-contract`), `cargo deny check` (RustSec advisories, licenses, bans, sources) and shellcheck |
 | `image.yml` | Push to `main`, tags `v*`, manual | Calls `ci.yml` first. Builds with the registry cache and pushes to ghcr.io with provenance and SBOM attestations. |
 | `bump-pins.yml` | Every Monday, manual | For the pinned native components (llama.cpp, ik_llama.cpp, audio.cpp, parakeet.cpp, SearXNG, Hush) with a newer upstream version, `scripts/bump-pins.sh` changes the pins. The workflow opens one pull request on the branch `bump/pins` for all outdated components together, because the image contains them together. It starts `ci.yml` on the branch and test-builds the image without a push. A person merges. |
 

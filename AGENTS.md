@@ -96,6 +96,9 @@ A limit is a trigger to think about the design again. It is not a target.
 - Keep a move or a refactor in a commit apart from a change of behavior.
 - Finish every place that the change reaches: callers, tests, `docs/`, the tables in `README.md` and the help text of the command.
 - A comment says why the code does something in a certain way. The code says what it does. A comment never tells history.
+- Before you commit, run the searches of the section "Check the diff" of the Rust skill. A hit is a rule that you are about to break.
+- Do not force push to a branch that others use.
+- A pull request of a fork runs CI without secrets and with a token that can only read. A change of a workflow that gives such a pull request a secret or a token that can write needs the review of a person.
 - Use the linters that exist. Do not build a linter of our own.
 - Other sessions can change this repository at the same time. Do not revert, reformat or stage files that you did not change.
 - If a check still fails after three different attempts, stop and report what you tried.

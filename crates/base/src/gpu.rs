@@ -103,6 +103,16 @@ pub fn vulkan_devices(llama_server: &std::path::Path) -> Vec<String> {
 /// A driver that hangs must not hang the start of the server.
 const LIST_DEVICES_LIMIT: Duration = Duration::from_secs(60);
 
+/// A process that hangs in the GPU driver can ignore the kill, so this waits a
+/// few seconds only and then leaves it behind.
+fn reap(child: &mut std::process::Child) -> std::io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while child.try_wait()?.is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 /// The standard output of `llama-server --list-devices`. The list is a few
 /// lines, so the pipe cannot fill up before the program ends.
 fn list_devices(llama_server: &std::path::Path) -> anyhow::Result<String> {
@@ -111,7 +121,7 @@ fn list_devices(llama_server: &std::path::Path) -> anyhow::Result<String> {
     while child.try_wait()?.is_none() {
         if Instant::now() >= deadline {
             child.kill().context("cannot stop it")?;
-            child.wait()?;
+            reap(&mut child)?;
             anyhow::bail!("it did not end within {LIST_DEVICES_LIMIT:?}");
         }
         std::thread::sleep(Duration::from_millis(50));

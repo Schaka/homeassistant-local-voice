@@ -34,3 +34,10 @@ The package names start with `assistant-hub`, because `RUST_LOG=assistant_hub=de
 - A read of a nested field of such a value is `value.pointer("/a/b")`, which gives `None` for a missing part.
 - The bindings of llama.cpp come from `crates/media/build.rs`. Their module expects the lints that generated code fails.
 - A test helper crate or a test file can expect `unwrap_used` and `indexing_slicing` for the whole file, with a reason.
+
+These places differ from `SKILL.md` on purpose:
+
+- The lock of the media index is not recovered after a panic. A half-written index must not pick what plays, so each later search fails.
+- The descriptions of the tools are strings in `crates/search/src/mcp.rs` and `crates/llm/src/defer.rs`. They are part of the tool definitions, and the tests compare them.
+- `crates/base/src/gpu.rs` finds the signs of a dead GPU in the text of an error. The native engines report it in no other way.
+- `llama-server --list-devices` and `--cache-list` start no program of their own, so their time limit stops the one process. `list_devices` in `crates/base/src/gpu.rs` and `is_cached` in `crates/llm/src/lib.rs` hold the two limits, because one caller blocks and the other is async.

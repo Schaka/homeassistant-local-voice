@@ -91,7 +91,7 @@ The model runs inside `assistant-hub` through `libllama.so` of the image, on the
 
 The unit tests use a fake embedder and a fake Jellyfin server (`cargo test`). They cover the text of each item, saving and loading, full and live syncs, the WebSocket, the gate and every stage of the search.
 
-`crates/media/src/eval.rs` tests the whole search against a real library with the real model. It builds the index and runs labeled queries: exact titles, spoken titles, typos, descriptions, single episodes and titles that are not in the library. The comments in the file show the command. For your own library, write your own cases into a file and set `EVAL_CASES`.
+`crates/media/src/eval.rs` tests the whole search against a real library with the real model. It builds the index and runs labeled queries: exact titles, spoken titles, typos, descriptions, single episodes and titles that are not in the library. The comments in the file show the command. For your own library, write your own cases into a file and set `EVAL_CASES` to its absolute path, because cargo runs the test in the folder of its crate.
 
 ## Measured accuracy
 

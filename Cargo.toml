@@ -2,6 +2,8 @@
 # The package of this folder is the program. Each other crate is one responsibility, in `crates`.
 # `tests/crate_order.rs` holds which crate may use which.
 members = ["crates/*"]
+# A checkout of another commit below `target/` is no part of this workspace.
+exclude = ["target"]
 # A cargo command without a package name covers each crate.
 default-members = [".", "crates/*"]
 resolver = "3"
@@ -13,6 +15,7 @@ rust-version = "1.99"
 
 # Each crate from outside once, with its version and its features.
 [workspace.dependencies]
+toml = "1.2"
 assistant-hub-base = { path = "crates/base" }
 assistant-hub-supervisor = { path = "crates/supervisor" }
 assistant-hub-testing = { path = "crates/testing" }
@@ -117,5 +120,6 @@ uuid.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+toml.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

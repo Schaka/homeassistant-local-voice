@@ -67,7 +67,7 @@ The Dockerfile stage `hush-builder` builds `libweya_nc.so` from `native/weya_nc_
 
 ```bash
 HUSH_LIB=/usr/lib/libweya_nc.so HUSH_MODEL=/opt/hush/hush-dfnet16k-onnx.tar.gz \
-HUSH_IN=in.wav HUSH_OUT=out.wav \
+HUSH_IN="$PWD/in.wav" HUSH_OUT="$PWD/out.wav" \
 cargo test --release hush_cleans_a_recording -- --ignored --nocapture
 ```
 

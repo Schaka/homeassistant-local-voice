@@ -30,11 +30,34 @@ fn app() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
+fn manifest_of(path: &Path) -> toml::Table {
+    std::fs::read_to_string(path).unwrap().parse().unwrap()
+}
+
 /// The crates of the workspace that a manifest names outside its tests.
-fn dependencies(manifest: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(manifest).unwrap();
-    let section = text.lines().skip_while(|line| *line != "[dependencies]").skip(1).take_while(|line| !line.starts_with('['));
-    section.filter_map(|line| line.strip_prefix("assistant-hub-")).map(|rest| rest.split(['.', ' ', '=']).next().unwrap_or_default().to_string()).collect()
+fn dependencies(manifest: &toml::Table) -> Vec<String> {
+    let targets = manifest.get("target").and_then(toml::Value::as_table);
+    let tables = std::iter::once(manifest).chain(targets.into_iter().flat_map(|t| t.values().filter_map(toml::Value::as_table)));
+    tables
+        .flat_map(|table| ["dependencies", "build-dependencies"].into_iter().filter_map(|kind| table.get(kind)?.as_table()))
+        .flatten()
+        // A renamed dependency names its crate in `package`.
+        .filter_map(|(key, spec)| spec.get("package").and_then(toml::Value::as_str).unwrap_or(key).strip_prefix("assistant-hub-"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The crate takes the lint tables of the workspace, and its root limits the size of a function.
+fn lint_problems(name: &str, src: &Path, manifest: &toml::Table) -> Vec<String> {
+    let mut problems = Vec::new();
+    if manifest.get("lints").and_then(|lints| lints.get("workspace")).and_then(toml::Value::as_bool) != Some(true) {
+        problems.push(format!("The crate `{name}` needs `[lints]` with `workspace = true`."));
+    }
+    let root = std::fs::read_to_string(src.join("lib.rs")).unwrap();
+    if !root.contains("deny(clippy::too_many_lines)") {
+        problems.push(format!("The root of the crate `{name}` needs `#![cfg_attr(not(test), deny(clippy::too_many_lines))]`."));
+    }
+    problems
 }
 
 /// The source folder and the manifest of a group: `crates/NAME`, or `app` itself for the binary.
@@ -74,7 +97,9 @@ fn each_crate_is_one_group_and_names_only_the_crates_that_its_group_may_use() {
                 ));
             }
         }
-        problems.extend(dependencies(&manifest).iter().filter(|d| !allowed.contains(&d.as_str())).map(|d| {
+        let table = manifest_of(&manifest);
+        problems.extend(lint_problems(name, &src, &table));
+        problems.extend(dependencies(&table).iter().filter(|d| !allowed.contains(&d.as_str())).map(|d| {
             format!(
                 "{}: the crate `{name}` depends on `{d}`, which the group `{name}` may not use. Move what it needs into a crate that it may use, or let the caller pass the value in.",
                 manifest.strip_prefix(app()).unwrap().display()

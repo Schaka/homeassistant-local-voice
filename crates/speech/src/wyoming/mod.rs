@@ -172,7 +172,7 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, voice: Arc<Voic
             "transcribe" => {}
             "audio-start" => {
                 format = format_of(&event.data, Format::STT);
-                tracing::info!("audio-start: {} Hz/{}-bit/{}ch", format.rate, format.width * 8, format.channels);
+                tracing::info!("audio-start: {} Hz/{}-bit/{}ch", format.rate, format.width.saturating_mul(8), format.channels);
                 audio.clear();
             }
             "audio-chunk" => {
@@ -239,7 +239,7 @@ async fn speak<W: AsyncWrite + Unpin>(voice: &Voice, writer: &mut W, event: &Eve
         }
     };
     let (fmt, pcm) = audio::parse_wav(&wav)?;
-    tracing::info!("TTS: {} chars -> {} Hz/{}-bit/{}ch (voice={voice_name:?})", text.chars().count(), fmt.rate, fmt.width * 8, fmt.channels);
+    tracing::info!("TTS: {} chars -> {} Hz/{}-bit/{}ch (voice={voice_name:?})", text.chars().count(), fmt.rate, fmt.width.saturating_mul(8), fmt.channels);
     let start = json!({"rate": fmt.rate, "width": fmt.width, "channels": fmt.channels, "timestamp": null});
     write_event(writer, &Event::new("audio-start", start.clone())).await?;
     let chunk_bytes = CHUNK_SAMPLES * usize::from(fmt.width) * usize::from(fmt.channels);

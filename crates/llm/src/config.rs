@@ -244,7 +244,7 @@ impl LlmConfig {
             gpu_layers: env.var_or("LLM_GPU_LAYERS", "auto"),
             ctx,
             reasoning,
-            reasoning_budget: env.parse_num("LLM_REASONING_BUDGET", family.default_reasoning_budget())?,
+            reasoning_budget: reasoning_budget(env, family)?,
             max_tokens: env.parse_num("LLM_MAX_TOKENS", 1024u32)?,
             api_key: env.var("LLM_API_KEY"),
             extra_args: env.var("LLM_EXTRA_ARGS").map(|a| a.split_whitespace().map(str::to_owned).collect()).unwrap_or_default(),
@@ -291,6 +291,14 @@ pub fn model_name_from_repo(repo: &str) -> String {
         Some(tag) => format!("{name}-{tag}"),
         None => name.to_owned(),
     }
+}
+
+/// llama-server takes -1 (no limit), 0 and positive numbers. It refuses a lower
+/// one at each start, so the server refuses it here.
+fn reasoning_budget(env: &Env, family: Family) -> Result<i32> {
+    let budget = env.parse_num("LLM_REASONING_BUDGET", family.default_reasoning_budget())?;
+    anyhow::ensure!(budget >= -1, "invalid LLM_REASONING_BUDGET={budget}: use -1 (no limit), 0 or a positive number");
+    Ok(budget)
 }
 
 #[cfg(test)]
@@ -508,6 +516,7 @@ mod tests {
             ("LLM_TEMPLATE_FIX", "1"),
             ("LLM_RETRY_EMPTY", "1"),
             ("LLM_REASONING_BUDGET", "a few"),
+            ("LLM_REASONING_BUDGET", "-2"),
             ("LLM_AREA_IN_USER", "1"),
         ] {
             let mut v = base.to_vec();
