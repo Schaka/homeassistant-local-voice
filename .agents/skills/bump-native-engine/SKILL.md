@@ -52,7 +52,7 @@ The workflow "Bump pins" does this for llama.cpp, ik_llama.cpp, audio.cpp, parak
 ## Rust and cargo-chef (`RUST_VERSION`, `CARGO_CHEF_VERSION`)
 
 1. Change `rust-toolchain.toml` and both variables in `docker-bake.hcl`. The cargo-chef image tag must exist: `<CARGO_CHEF_VERSION>-rust-<RUST_VERSION>-slim-trixie` on Docker Hub.
-2. Fix new clippy warnings. Do not silence them without a reason in a comment.
+2. Fix new clippy warnings. If a lint is wrong in one place, put `#[expect(clippy::name, reason = "...")]` on the smallest item.
 
 ## Every bump
 

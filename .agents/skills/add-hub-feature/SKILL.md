@@ -5,7 +5,7 @@ description: Use when the user asks for a new feature of the voice server assist
 
 # Add a feature to assistant-hub
 
-Read `AGENTS.md` first. The media index (`crates/media/src/`) is the most complete example of every step below.
+Read `AGENTS.md` and `.agents/skills/rust/SKILL.md` first. The media index (`crates/media/src/`) is the most complete example of every step below.
 
 ## 1. Design check
 
@@ -76,7 +76,8 @@ Answer these before you write code:
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo deny check all
+shellcheck -x -S warning --source-path=SCRIPTDIR $(git ls-files '*.sh')
+cargo deny --locked check
 ```
 
 Then build the image or wait for CI, and test it without a GPU: `podman run --cpus=4 ghcr.io/schaka/homeassistant-local-voice:latest`, then `assistant-hub probe tts|stt|llm` inside it and the new routes from outside.

@@ -6,3 +6,8 @@ tmp/
 build/
 __pycache__/
 target/
+AGENTS.local.md
+CLAUDE.local.md
+# Local state of agent sessions. The project skills are shared.
+.claude/*
+!.claude/skills
