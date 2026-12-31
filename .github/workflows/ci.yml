@@ -66,11 +66,13 @@ jobs:
   # The real llama-server of each engine in the image answers the way the
   # recordings in tests/fixtures/llm say. A 1 MB model keeps the job small.
   engine-contract:
-    runs-on: ubuntu-24.04
+    name: engine-contract (${{ matrix.engine }})
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         engine: [llamacpp, ik]
+        runner: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -99,12 +101,14 @@ jobs:
           path: target/engine-contract/llama-*
           key: llamacpp-${{ hashFiles('docker-bake.hcl') }}
       # ik_llama.cpp builds from source in about five minutes. The cache key
-      # holds the commit, the build script and its patches.
+      # holds the commit, the build script and its patches. It also holds the
+      # runner image, because a binary does not start on a system with an older
+      # glibc than the system that built it.
       - if: matrix.engine == 'ik'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/engine-contract/ik-*/build
-          key: ik-${{ hashFiles('docker-bake.hcl', 'scripts/build-ik-llama.sh', 'patches/ik_llama.cpp/*') }}
+          key: ik-${{ matrix.runner }}-${{ hashFiles('docker-bake.hcl', 'scripts/build-ik-llama.sh', 'patches/ik_llama.cpp/*') }}
       - run: ./scripts/test-engine-contract.sh ${{ matrix.engine }}
 
   dependencies:
