@@ -1,0 +1,24 @@
+[package]
+name = "assistant-hub-supervisor"
+description = "Runs and restarts the native engines as child processes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+assistant-hub-base.workspace = true
+libc.workspace = true
+nix.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+assistant-hub-testing.workspace = true
+tempfile.workspace = true

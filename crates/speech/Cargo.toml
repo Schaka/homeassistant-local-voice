@@ -1,0 +1,29 @@
+[package]
+name = "assistant-hub-speech"
+description = "STT, TTS and the Wyoming protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff.workspace = true
+regex.workspace = true
+futures-util.workspace = true
+bytes.workspace = true
+anyhow.workspace = true
+assistant-hub-base.workspace = true
+assistant-hub-supervisor.workspace = true
+libloading.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

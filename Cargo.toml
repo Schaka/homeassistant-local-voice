@@ -1,13 +1,28 @@
-[package]
-name = "assistant-hub"
+[workspace]
+# The package of this folder is the program. Each other crate is one responsibility, in `crates`.
+# `tests/crate_order.rs` holds which crate may use which.
+members = ["crates/*"]
+# A checkout of another commit below `target/` is no part of this workspace.
+exclude = ["target"]
+# A cargo command without a package name covers each crate.
+default-members = [".", "crates/*"]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-description = "One server on one port for a local Home Assistant voice setup: Wyoming STT and TTS, an LLM proxy, MCP tools, web and YouTube search"
-repository = "https://github.com/Schaka/homeassistant-local-voice"
-publish = false
 
-[dependencies]
+# Each crate from outside once, with its version and its features.
+[workspace.dependencies]
+toml = "1.2"
+assistant-hub-base = { path = "crates/base" }
+assistant-hub-supervisor = { path = "crates/supervisor" }
+assistant-hub-testing = { path = "crates/testing" }
+assistant-hub-llm = { path = "crates/llm" }
+assistant-hub-media = { path = "crates/media" }
+assistant-hub-speech = { path = "crates/speech" }
+assistant-hub-search = { path = "crates/search" }
 anyhow = "1.0.104"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "tracing"] }
 bytes = "1.12.1"
@@ -31,22 +46,80 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 url = "2.5.9"
 uuid = { version = "1.29.0", features = ["v4"] }
-
-[dev-dependencies]
+bindgen = { version = "0.73.2", default-features = false, features = ["runtime", "prettyplease"] }
 tempfile = "3.27.0"
 
-[lints.rust]
+# The fixed rules of the code, beside the default lints of clippy. CI refuses each hit.
+# .agents/skills/rust/SKILL.md gives the reason of each rule. clippy.toml holds what tests may do.
+[workspace.lints.rust]
+# A crate shows only what another crate uses. An item for its own crate is pub(crate).
+unreachable_pub = "deny"
 unsafe_op_in_unsafe_fn = "deny"
-missing_debug_implementations = "allow"
 
-[lints.clippy]
-all = { level = "warn", priority = -1 }
-undocumented_unsafe_blocks = "warn"
+[workspace.lints.clippy]
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+cast_possible_truncation = "deny"
+dbg_macro = "deny"
+get_unwrap = "deny"
+indexing_slicing = "deny"
+let_underscore_must_use = "deny"
+map_err_ignore = "deny"
+match_wildcard_for_single_variants = "deny"
+mem_forget = "deny"
+panic = "deny"
+string_slice = "deny"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
+wildcard_enum_match_arm = "deny"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
-[build-dependencies]
-bindgen = { version = "0.73.2", default-features = false, features = ["runtime", "prettyplease"] }
+[package]
+name = "assistant-hub"
+description = "One server on one port for a local Home Assistant voice setup: Wyoming STT and TTS, an LLM proxy, MCP tools, web and YouTube search"
+repository = "https://github.com/Schaka/homeassistant-local-voice"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+bytes.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+assistant-hub-base.workspace = true
+assistant-hub-llm.workspace = true
+assistant-hub-media.workspace = true
+assistant-hub-search.workspace = true
+assistant-hub-speech.workspace = true
+assistant-hub-supervisor.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+reqwest.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+uuid.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+toml.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

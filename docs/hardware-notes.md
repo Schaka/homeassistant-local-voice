@@ -24,7 +24,7 @@ These notes come from an AMD Radeon R7 250 (Oland XT, GCN 1.0, 2 GB), a GPU that
 
 ## Why the server protects the GPU
 
-1. The amdgpu driver resets a GPU when one job runs longer than 2 s. STT and TTS use two Vulkan contexts (STT in `assistant-hub`, TTS in `audiocpp_server`). Two jobs at the same time can exceed the limit. A lock in `assistant-hub` lets only one of them use the GPU at a time (`src/gpu.rs`). A request waits at most 20 s for the lock, then it fails instead of blocking Home Assistant.
+1. The amdgpu driver resets a GPU when one job runs longer than 2 s. STT and TTS use two Vulkan contexts (STT in `assistant-hub`, TTS in `audiocpp_server`). Two jobs at the same time can exceed the limit. A lock in `assistant-hub` lets only one of them use the GPU at a time (`crates/base/src/gpu.rs`). A request waits at most 20 s for the lock, then it fails instead of blocking Home Assistant.
 2. A GPU reset kills both contexts for good: TTS answers with HTTP 500, STT with `VK_ERROR_DEVICE_LOST`. After three such faults in a row, `assistant-hub` exits with an error, and the restart policy of the container starts it with fresh contexts. Use `--restart unless-stopped`.
 3. Do not share the GPU with another program, for example a transcoder or a desktop.
 

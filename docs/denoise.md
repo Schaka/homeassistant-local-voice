@@ -10,7 +10,7 @@ Hush does not make Parakeet understand other languages, and it cannot remove a b
 
 ## How it runs
 
-1. At start, the hub loads `libweya_nc.so` and the model bundle once (`src/denoise.rs`). A failure leaves STT on the raw audio and writes an error to the log.
+1. At start, the hub loads `libweya_nc.so` and the model bundle once (`crates/speech/src/denoise.rs`). A failure leaves STT on the raw audio and writes an error to the log.
 2. At `audio-stop`, the hub converts the request to 16 kHz mono and gives it to Hush in 10 ms frames of 160 samples. Each request gets its own session, so two satellites never wait for each other.
 3. Hush runs on the CPU, before the GPU lock. TTS never waits for it.
 4. DeepFilterNet delays its output by one frame. The hub removes that delay, so the cleaned audio has the length and the timing of the input.
@@ -62,12 +62,12 @@ The Dockerfile stage `hush-builder` builds `libweya_nc.so` from `native/weya_nc_
 
 ## Tests
 
-1. Unit tests in `src/denoise.rs` check the frames and the removal of the delay with a fake filter, and the PCM conversion.
+1. Unit tests in `crates/speech/src/denoise.rs` check the frames and the removal of the delay with a fake filter, and the PCM conversion.
 2. The ignored test `hush_cleans_a_recording` runs the real library over a WAV file and prints the time:
 
 ```bash
 HUSH_LIB=/usr/lib/libweya_nc.so HUSH_MODEL=/opt/hush/hush-dfnet16k-onnx.tar.gz \
-HUSH_IN=in.wav HUSH_OUT=out.wav \
+HUSH_IN="$PWD/in.wav" HUSH_OUT="$PWD/out.wav" \
 cargo test --release hush_cleans_a_recording -- --ignored --nocapture
 ```
 

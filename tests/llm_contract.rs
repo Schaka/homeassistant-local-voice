@@ -23,6 +23,9 @@
 //!
 //! The tests share one port at a time, so run them with one thread.
 
+#![expect(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "a test reports a failure by a panic")]
+#![expect(clippy::let_underscore_must_use, reason = "a test stops its engine as well as it can, and a warm-up request has no result to check")]
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -55,23 +58,11 @@ fn free_port() -> u16 {
 }
 
 fn args(kind: &str, model: &Path, port: u16, slots: &Path) -> Vec<String> {
-    let mut a: Vec<String> = [
-        "-m",
-        &model.display().to_string(),
-        "--host",
-        "127.0.0.1",
-        "--port",
-        &port.to_string(),
-        "-c",
-        "8192",
-        "--slot-save-path",
-        &slots.display().to_string(),
-        "--temp",
-        "0.1",
-    ]
-    .iter()
-    .map(|s| (*s).to_owned())
-    .collect();
+    let mut a: Vec<String> =
+        ["-m", &model.display().to_string(), "--host", "127.0.0.1", "--port", &port.to_string(), "-c", "8192", "--slot-save-path", &slots.display().to_string(), "--temp", "0.1"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
     if tiny() {
         a.extend(["--chat-template", "chatml", "-n", "32"].map(str::to_owned));
     } else {
@@ -86,18 +77,10 @@ fn args(kind: &str, model: &Path, port: u16, slots: &Path) -> Vec<String> {
 impl Engine {
     async fn start_on(port: u16) -> Self {
         let kind = env("LLM_CONTRACT_ENGINE");
-        assert!(
-            kind == "llamacpp" || kind == "ik",
-            "LLM_CONTRACT_ENGINE is llamacpp or ik"
-        );
+        assert!(kind == "llamacpp" || kind == "ik", "LLM_CONTRACT_ENGINE is llamacpp or ik");
         let slots = tempfile::tempdir().unwrap();
         let child = Command::new(env("LLM_CONTRACT_BIN"))
-            .args(args(
-                &kind,
-                &PathBuf::from(env("LLM_CONTRACT_MODEL")),
-                port,
-                slots.path(),
-            ))
+            .args(args(&kind, &PathBuf::from(env("LLM_CONTRACT_MODEL")), port, slots.path()))
             // Some engines write a log file to the working directory.
             .current_dir(slots.path())
             .stdin(Stdio::null())
@@ -105,16 +88,7 @@ impl Engine {
             .stderr(Stdio::null())
             .spawn()
             .expect("start the engine");
-        let mut e = Self {
-            child,
-            port,
-            kind,
-            slots,
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(120))
-                .build()
-                .unwrap(),
-        };
+        let mut e = Self { child, port, kind, slots, http: reqwest::Client::builder().timeout(Duration::from_secs(120)).build().unwrap() };
         e.wait_ready(Duration::from_secs(180)).await;
         e
     }
@@ -130,12 +104,7 @@ impl Engine {
     async fn wait_ready(&mut self, limit: Duration) {
         let end = Instant::now() + limit;
         loop {
-            if let Ok(r) = self
-                .http
-                .get(self.url("/health"))
-                .timeout(Duration::from_secs(2))
-                .send()
-                .await
+            if let Ok(r) = self.http.get(self.url("/health")).timeout(Duration::from_secs(2)).send().await
                 && r.status() == 200
             {
                 return;
@@ -162,12 +131,7 @@ impl Engine {
                 "name": "HassTurnOn", "description": "Turns on a device",
                 "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}}]);
         }
-        self.http
-            .post(self.url("/v1/chat/completions"))
-            .json(&body)
-            .send()
-            .await
-            .unwrap()
+        self.http.post(self.url("/v1/chat/completions")).json(&body).send().await.unwrap()
     }
 
     /// Sends SIGTERM and waits for the exit. Returns the time it took, or None
@@ -177,10 +141,7 @@ impl Engine {
         if self.child.try_wait().unwrap().is_some() {
             return Some(Duration::ZERO);
         }
-        let _ = Command::new("kill")
-            .arg("-TERM")
-            .arg(self.child.id().to_string())
-            .status();
+        let _ = Command::new("kill").arg("-TERM").arg(self.child.id().to_string()).status();
         while begin.elapsed() < limit {
             if self.child.try_wait().unwrap().is_some() {
                 return Some(begin.elapsed());
@@ -205,15 +166,7 @@ async fn health_and_models() {
     let e = Engine::start().await;
     let h: Value = e.http.get(e.url("/health")).send().await.unwrap().json().await.unwrap();
     assert_eq!(h["status"], "ok");
-    let m: Value = e
-        .http
-        .get(e.url("/v1/models"))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let m: Value = e.http.get(e.url("/v1/models")).send().await.unwrap().json().await.unwrap();
     assert!(m["data"][0]["id"].is_string(), "{m}");
 }
 
@@ -224,16 +177,9 @@ async fn the_timings_and_the_usage_that_the_evaluation_reads() {
     let e = Engine::start().await;
     let v: Value = e.chat(false).await.json().await.unwrap();
     let message = &v["choices"][0]["message"];
-    assert!(
-        message["content"].is_string() || message["tool_calls"].is_array(),
-        "{v}"
-    );
+    assert!(message["content"].is_string() || message["tool_calls"].is_array(), "{v}");
     for key in ["prompt_n", "prompt_ms", "predicted_n", "predicted_ms"] {
-        assert!(
-            v["timings"][key].is_number(),
-            "timings.{key} is missing: {}",
-            v["timings"]
-        );
+        assert!(v["timings"][key].is_number(), "timings.{key} is missing: {}", v["timings"]);
     }
     assert!(v["usage"]["prompt_tokens_details"]["cached_tokens"].is_number());
     assert!(v["usage"]["prompt_tokens"].as_u64().unwrap() > 0);
@@ -254,12 +200,7 @@ async fn a_tool_call_with_the_thinking_apart() {
     assert_eq!(call["function"]["name"], "HassTurnOn");
     let arguments: Value = serde_json::from_str(call["function"]["arguments"].as_str().unwrap()).unwrap();
     assert!(arguments["name"].as_str().unwrap().contains("kitchen"), "{arguments}");
-    assert!(
-        choice["message"]["reasoning_content"]
-            .as_str()
-            .is_some_and(|s| !s.is_empty()),
-        "the thinking goes to reasoning_content, so TTS does not speak it"
-    );
+    assert!(choice["message"]["reasoning_content"].as_str().is_some_and(|s| !s.is_empty()), "the thinking goes to reasoning_content, so TTS does not speak it");
     assert_eq!(choice["message"]["content"].as_str().unwrap_or(""), "");
 }
 
@@ -270,23 +211,11 @@ async fn a_streamed_answer_ends_with_done() {
     let text = e.chat(true).await.text().await.unwrap();
     let events: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("data: ")).collect();
     assert_eq!(events.last(), Some(&"[DONE]"), "{text}");
-    let chunks: Vec<Value> = events
-        .iter()
-        .filter(|e| **e != "[DONE]")
-        .map(|e| serde_json::from_str(e).unwrap())
-        .collect();
+    let chunks: Vec<Value> = events.iter().filter(|e| **e != "[DONE]").map(|e| serde_json::from_str(e).unwrap()).collect();
     assert!(!chunks.is_empty());
-    assert!(
-        chunks.iter().any(|c| c["choices"][0]["finish_reason"].is_string()),
-        "the last chunk names the reason"
-    );
+    assert!(chunks.iter().any(|c| c["choices"][0]["finish_reason"].is_string()), "the last chunk names the reason");
     if !tiny() {
-        assert!(
-            chunks
-                .iter()
-                .any(|c| c["choices"][0]["delta"]["reasoning_content"].is_string()),
-            "the thinking streams apart from the reply"
-        );
+        assert!(chunks.iter().any(|c| c["choices"][0]["delta"]["reasoning_content"].is_string()), "the thinking streams apart from the reply");
         assert!(chunks.iter().any(|c| c["choices"][0]["finish_reason"] == "tool_calls"));
     }
 }
@@ -297,10 +226,7 @@ async fn the_second_identical_request_reuses_the_prompt_cache() {
     let e = Engine::start().await;
     let first: Value = e.chat(false).await.json().await.unwrap();
     let second: Value = e.chat(false).await.json().await.unwrap();
-    let (a, b) = (
-        first["timings"]["prompt_n"].as_u64().unwrap(),
-        second["timings"]["prompt_n"].as_u64().unwrap(),
-    );
+    let (a, b) = (first["timings"]["prompt_n"].as_u64().unwrap(), second["timings"]["prompt_n"].as_u64().unwrap());
     assert!(b < a / 2, "the engine processed {b} of {a} prompt tokens again");
 }
 
@@ -328,36 +254,11 @@ async fn a_slot_is_saved_and_restored_by_file_name() {
     let e = Engine::start().await;
     let _ = e.chat(false).await.text().await;
     let slots: Value = e.http.get(e.url("/slots")).send().await.unwrap().json().await.unwrap();
-    let slot = slots
-        .as_array()
-        .unwrap()
-        .iter()
-        .max_by_key(|s| s["id_task"].as_i64().unwrap_or(-1))
-        .unwrap()["id"]
-        .as_i64()
-        .unwrap();
-    let saved: Value = e
-        .http
-        .post(e.url(&format!("/slots/{slot}?action=save")))
-        .json(&json!({"filename": "contract.slot"}))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let slot = slots.as_array().unwrap().iter().max_by_key(|s| s["id_task"].as_i64().unwrap_or(-1)).unwrap()["id"].as_i64().unwrap();
+    let saved: Value = e.http.post(e.url(&format!("/slots/{slot}?action=save"))).json(&json!({"filename": "contract.slot"})).send().await.unwrap().json().await.unwrap();
     assert!(saved["n_saved"].as_i64().unwrap() > 0, "{saved}");
     assert!(e.slots.path().join("contract.slot").is_file());
-    let restored: Value = e
-        .http
-        .post(e.url(&format!("/slots/{slot}?action=restore")))
-        .json(&json!({"filename": "contract.slot"}))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let restored: Value = e.http.post(e.url(&format!("/slots/{slot}?action=restore"))).json(&json!({"filename": "contract.slot"})).send().await.unwrap().json().await.unwrap();
     assert_eq!(restored["n_restored"], saved["n_saved"], "{restored}");
 }
 
@@ -368,13 +269,7 @@ async fn a_slot_is_saved_and_restored_by_file_name() {
 #[ignore = "needs a real engine and a model, see the top of the file"]
 async fn restoring_a_missing_file_gives_a_client_error() {
     let e = Engine::start().await;
-    let r = e
-        .http
-        .post(e.url("/slots/0?action=restore"))
-        .json(&json!({"filename": "missing.slot"}))
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await;
+    let r = e.http.post(e.url("/slots/0?action=restore")).json(&json!({"filename": "missing.slot"})).timeout(Duration::from_secs(5)).send().await;
     match r {
         Ok(r) => assert!(r.status().is_client_error(), "{}: {}", e.kind, r.status()),
         Err(err) => panic!("{}: {err}", e.kind),
@@ -394,10 +289,7 @@ async fn sigterm_stops_the_engine_within_the_grace_time_of_the_hub() {
         let _ = e.chat(false).await.text().await;
     }
     let took = e.stop(STOP_GRACE);
-    assert!(
-        took.is_some(),
-        "the engine did not stop within {STOP_GRACE:?} of SIGTERM"
-    );
+    assert!(took.is_some(), "the engine did not stop within {STOP_GRACE:?} of SIGTERM");
 }
 
 /// The hub restarts a stopped engine 2 s later on the same port. A port in

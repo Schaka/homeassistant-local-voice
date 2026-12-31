@@ -1,6 +1,6 @@
 # Configuration reference
 
-You configure the container with environment variables. Each variable has a default, so the container starts without any of them. `assistant-hub` reads them at each start (`src/config.rs`).
+You configure the container with environment variables. Each variable has a default, so the container starts without any of them. `assistant-hub` reads them at each start (`src/config.rs` and the `config.rs` of each crate).
 
 ## Ports
 
@@ -10,7 +10,7 @@ The server has one port for everything. [architecture.md](architecture.md) lists
 |---|---|---|
 | `PORT` | `10300` | The only port: Wyoming (STT, TTS) and HTTP (`/llm/v1`, `/mcp`, `/web/search`, `/youtube/search`, `/health`) |
 | `BIND_ADDRESS` | `0.0.0.0` | Address to listen on |
-| `RUST_LOG` | `info` | Log level, for example `debug` or `info,assistant_hub=debug`. `info,engine=debug` shows the full output of llama-server and audiocpp_server. |
+| `RUST_LOG` | `info` | Log level, for example `debug` or `info,assistant_hub=debug`. One crate alone has its own name, for example `info,assistant_hub_llm=debug`. `info,engine=debug` shows the full output of llama-server and audiocpp_server. |
 
 Home Assistant connects to `http://<host>:10300/llm/v1` and `http://<host>:10300/mcp`.
 

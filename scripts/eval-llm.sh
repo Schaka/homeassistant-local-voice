@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the LLM engine with exactly the command line that assistant-hub uses,
-# asks the Assist questions of src/llm/assist.json and writes a JSON report.
+# asks the Assist questions of crates/llm/src/assist.json and writes a JSON report.
 # Run it once per engine, then compare the reports:
 #   assistant-hub eval compare mainline.json candidate.json
 #

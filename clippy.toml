@@ -1,0 +1,8 @@
+# A test may fail with a panic: that is how it reports.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# The most lines of a function. The crate roots turn the lint on outside tests.
+too-many-lines-threshold = 60

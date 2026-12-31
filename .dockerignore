@@ -1,10 +1,10 @@
-# Build context: only what the Dockerfile copies (Cargo files, build.rs, src
+# Build context: only what the Dockerfile copies (Cargo files, src, crates
 # and the build script of ik_llama.cpp with its patches). The toolchain file stays out: the builder image pins the
 # same Rust version, and rustup would otherwise download extra components.
 *
 !Cargo.toml
 !Cargo.lock
-!build.rs
 !src/
+!crates/
 !scripts/build-ik-llama.sh
 !patches/ik_llama.cpp/
