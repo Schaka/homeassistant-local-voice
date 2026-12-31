@@ -19,7 +19,7 @@ You get one of two tasks. Read the matching section.
 
 ### Commands
 
-The crate links Python through PyO3 (for the embedded SearXNG). Install the Python development headers. If the default Python is not 3.13, set `PYO3_PYTHON` to an installed Python 3. `build.rs` needs libclang and the llama.cpp headers.
+The crate links Python through PyO3 (for the embedded SearXNG). Install the Python development headers. If the default Python is not 3.13, set `PYO3_PYTHON` to an installed Python 3. `crates/media/build.rs` needs libclang and the llama.cpp headers.
 
 ```bash
 ./scripts/fetch-llama-headers.sh   # once, llama.cpp headers to target/
@@ -33,13 +33,13 @@ CI runs the first three, a release build, `cargo deny check all` and the contrac
 
 ### Rules
 
-1. Keep one port and one server. Do not add a web server, a sidecar process or a second container. A new HTTP API is a route in `src/server.rs`. A new LLM tool is an entry in `src/mcp.rs`.
+1. Keep one port and one server. Do not add a web server, a sidecar process or a second container. A new HTTP API is a route in `src/server.rs`. A new LLM tool is an entry in `crates/search/src/mcp.rs`.
 2. Embed upstream code instead of a rewrite. SearXNG runs as a Python library. llama-server (of llama.cpp or ik_llama.cpp) and audiocpp_server run as child processes. The LLM server layer (chat templates, tool-call parsers, thinking budget, checkpoints) is not in `libllama`, so it stays in llama-server.
-3. Never run two LLM engines at the same time. One model needs 2 to 9 GB. `src/llm/engine.rs` chooses llama-server of llama.cpp or of ik_llama.cpp at each start.
+3. Never run two LLM engines at the same time. One model needs 2 to 9 GB. `crates/llm/src/engine.rs` chooses llama-server of llama.cpp or of ik_llama.cpp at each start.
 4. Keep tool descriptions and tool results short. Each token costs prefill time on a CPU. A search result has 150 to 300 tokens.
 5. Pin every version: crates in `Cargo.lock`, the toolchain in `rust-toolchain.toml` and `docker-bake.hcl`, actions by commit SHA, native engines by release or commit in `docker-bake.hcl`.
-6. `build.rs` generates the llama.cpp bindings at build time from the headers of `LLAMACPP_BUILD` (docker-bake.hcl), the same build as the library in the image. Nothing from llama.cpp is in the repository. Outside the image, run `scripts/fetch-llama-headers.sh` once. After a bump of `LLAMACPP_BUILD`, a changed struct fails the build through the layout checks of bindgen.
-7. A new environment variable needs a default, a line in `src/config.rs` and a row in `docs/configuration.md`.
+6. `crates/media/build.rs` generates the llama.cpp bindings at build time from the headers of `LLAMACPP_BUILD` (docker-bake.hcl), the same build as the library in the image. Nothing from llama.cpp is in the repository. Outside the image, run `scripts/fetch-llama-headers.sh` once. After a bump of `LLAMACPP_BUILD`, a changed struct fails the build through the layout checks of bindgen.
+7. A new environment variable needs a default, a line in the `config.rs` of the crate that uses it and a row in `docs/configuration.md`.
 8. Write documentation in plain English: short sentences, active voice, no semicolons, no em-dashes.
 9. Documentation, code comments, error messages and skills describe the current state only. They never tell a history. Do not write that something was fixed, changed, added, replaced or removed. Do not compare with an earlier version, with "the old server" or with "before the fix". Words like "no longer", "used to", "now", "still", "again", "later" and "faster than it was" are warnings. Do not name the date of an incident ("seen on ..."). Describe what the code does, what the numbers are and why the design is this way. Git holds the history. A measurement names its conditions (hardware, settings, date) and compares only states that exist today. When you change behavior, rewrite every sentence that the change makes wrong. Do not add a sentence about the change.
 10. The target hardware includes 10-year-old office PCs ([docs/hardware.md](docs/hardware.md)). Do not add work to the request path that a 4th-generation Core i5 cannot do fast.

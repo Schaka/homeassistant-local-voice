@@ -1,6 +1,6 @@
 # Configuration reference
 
-You configure the container with environment variables. Each variable has a default, so the container starts without any of them. `assistant-hub` reads them at each start (`src/config.rs`).
+You configure the container with environment variables. Each variable has a default, so the container starts without any of them. `assistant-hub` reads them at each start (`src/config.rs` and the `config.rs` of each crate).
 
 ## Ports
 

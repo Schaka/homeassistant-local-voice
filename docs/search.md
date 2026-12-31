@@ -50,7 +50,7 @@ It uses InnerTube, the API behind the YouTube website. It needs no key. It only 
 | A genre or mood: it starts with "some" or "any", or it ends with "music", "mix", "radio", "playlist" or "beats" | The first livestream or video of at least 20 minutes | `live` or `mix` |
 | Anything else | The first video that is no Short and no upcoming premiere | `video` or `live` |
 
-If nothing fits, the answer is 404 (`no_result`). If YouTube fails, the answer is 502. A change of the YouTube API needs a fix in `src/youtube.rs`. Its tests use real answers in `tests/fixtures/`.
+If nothing fits, the answer is 404 (`no_result`). If YouTube fails, the answer is 502. A change of the YouTube API needs a fix in `crates/search/src/youtube.rs`. Its tests use real answers in `crates/search/tests/fixtures/`.
 
 ## Jellyfin search
 

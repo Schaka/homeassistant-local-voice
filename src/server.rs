@@ -33,12 +33,12 @@ use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 
-use crate::jellyfin::Jellyfin;
-use crate::llm::proxy::LlmProxy;
-use crate::mcp::Tools;
-use crate::search::{self, SearchBackend};
-use crate::wyoming::{self, Voice};
-use crate::youtube::YouTube;
+use assistant_hub_llm::proxy::LlmProxy;
+use assistant_hub_media::jellyfin::Jellyfin;
+use assistant_hub_search::mcp::Tools;
+use assistant_hub_search::search::{self, SearchBackend};
+use assistant_hub_search::youtube::YouTube;
+use assistant_hub_speech::wyoming::{self, Voice};
 
 pub struct AppState {
     pub voice: Arc<Voice>,
@@ -47,7 +47,7 @@ pub struct AppState {
     pub web_search: Option<Arc<dyn SearchBackend>>,
     pub youtube: Option<Arc<YouTube>>,
     pub jellyfin: Option<Arc<Jellyfin>>,
-    pub media: Option<Arc<crate::media::MediaIndex>>,
+    pub media: Option<Arc<assistant_hub_media::MediaIndex>>,
 }
 
 type Shared = Arc<AppState>;
@@ -300,9 +300,9 @@ pub async fn run(listener: TcpListener, app: Shared, shutdown: CancellationToken
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stt::SpeechToText;
-    use crate::tts::TextToSpeech;
-    use crate::wyoming::protocol::{Event, read_event, write_event};
+    use assistant_hub_speech::stt::SpeechToText;
+    use assistant_hub_speech::tts::TextToSpeech;
+    use assistant_hub_speech::wyoming::protocol::{Event, read_event, write_event};
     use futures_util::future::BoxFuture;
     use tokio::io::BufReader;
 
@@ -317,7 +317,7 @@ mod tests {
     impl TextToSpeech for FakeTts {
         fn synthesize<'a>(&'a self, text: &'a str, _voice: Option<&'a str>) -> BoxFuture<'a, anyhow::Result<Bytes>> {
             let samples = vec![0i16; text.len() * 1000];
-            Box::pin(async move { Ok(Bytes::from(crate::audio::wav_bytes(&samples, 24_000, 1))) })
+            Box::pin(async move { Ok(Bytes::from(assistant_hub_base::audio::wav_bytes(&samples, 24_000, 1))) })
         }
         fn healthy(&self) -> BoxFuture<'_, bool> {
             Box::pin(async move { self.0 })
@@ -329,8 +329,8 @@ mod tests {
             stt: Some(Arc::new(FakeStt)),
             denoise: None,
             tts: Arc::new(FakeTts(tts_healthy)),
-            gpu: crate::gpu::Gpu::new(CancellationToken::new(), true, true),
-            info: crate::wyoming::info("stt-model", "alba", &["en".to_owned()]),
+            gpu: assistant_hub_base::gpu::Gpu::new(CancellationToken::new(), true, true),
+            info: assistant_hub_speech::wyoming::info("stt-model", "alba", &["en".to_owned()]),
             debug_dir: None,
         });
         let state = Arc::new(AppState { voice, llm, tools: Tools::default(), web_search: None, youtube: None, jellyfin: None, media: None });

@@ -78,8 +78,13 @@ name = "assistant-hub"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "assistant-hub-base",
+ "assistant-hub-llm",
+ "assistant-hub-media",
+ "assistant-hub-search",
+ "assistant-hub-speech",
+ "assistant-hub-supervisor",
  "axum",
- "bindgen",
  "bytes",
  "clap",
  "futures-util",
@@ -87,9 +92,67 @@ dependencies = [
  "hyper-util",
  "jiff",
  "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "assistant-hub-base"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "assistant-hub-llm"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assistant-hub-base",
+ "assistant-hub-supervisor",
+ "assistant-hub-testing",
+ "axum",
+ "bytes",
+ "futures-util",
+ "libc",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "assistant-hub-media"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assistant-hub-base",
+ "axum",
+ "bindgen",
+ "futures-util",
+ "hyper",
+ "hyper-util",
+ "jiff",
+ "libc",
  "libloading 0.9.1",
- "nix",
- "pyo3",
  "regex",
  "reqwest",
  "serde",
@@ -99,9 +162,76 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
+ "url",
+]
+
+[[package]]
+name = "assistant-hub-search"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assistant-hub-base",
+ "axum",
+ "futures-util",
+ "jiff",
+ "pyo3",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "assistant-hub-speech"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assistant-hub-base",
+ "assistant-hub-supervisor",
+ "bytes",
+ "futures-util",
+ "jiff",
+ "libloading 0.9.1",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "assistant-hub-supervisor"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assistant-hub-base",
+ "assistant-hub-testing",
+ "libc",
+ "nix",
+ "reqwest",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "assistant-hub-testing"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "futures-util",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

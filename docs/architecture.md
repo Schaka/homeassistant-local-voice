@@ -35,7 +35,7 @@ A client that sends nothing for 30 s is dropped.
 |---|---|
 | `GET /health` | Status of STT, TTS, LLM, web search and YouTube search. `stt_denoise` says whether Hush is loaded. It is no fault when it is off. The hub probes STT and TTS directly and the LLM through `/health` of llama-server. If llama-server does not answer in 3 s while a request runs, the LLM is `busy`, which is no fault. The answer is 503 unless `status` is `ok`. The Docker health check uses it (`assistant-hub healthcheck`). |
 | `/llm/...` | Forwarded to llama-server without the `/llm` prefix. `/llm/v1/chat/completions` becomes `/v1/chat/completions`. Bodies stream in both directions, so server-sent events arrive token by token. With `LLM_API_KEY`, the server checks the key itself. |
-| `POST /mcp` | MCP server (Streamable HTTP, JSON responses) with all tools. A new tool is one more entry in `src/mcp.rs`, not a new endpoint. |
+| `POST /mcp` | MCP server (Streamable HTTP, JSON responses) with all tools. A new tool is one more entry in `crates/search/src/mcp.rs`, not a new endpoint. |
 | `GET /web/search?q=...&max_results=3` | Web search as JSON: the query as sent, the text that the MCP tool returns, and the results. |
 | `GET /youtube/search?q=...` | One YouTube video to play, as JSON: `kind`, `video_id`, `title`, `channel`, `url`. See [search.md](search.md). |
 | `GET /jellyfin/search?q=...` | One episode or movie of the Jellyfin library to play, as JSON. See [search.md](search.md#jellyfin-search). |
@@ -49,23 +49,35 @@ STT and TTS share one GPU lock, so they never run on the GPU at the same time. T
 
 ## Source
 
+The repository is a Cargo workspace. Each crate is one responsibility. A crate can use only the crates that this table names, and `tests/crate_order.rs` holds that.
+
+| Crate | Modules | May use |
+|---|---|---|
+| `base` | audio, env, gguf, gpu, text | none |
+| `testing` | testing | none |
+| `supervisor` | output | base |
+| `llm` | config, defer, engine, eval, ik, llamacpp, proxy, slots, specs, template | base, supervisor |
+| `media` | config, docs, embed, eval, index, jellyfin, tests | base |
+| `speech` | config, denoise, stt, tts, wyoming | base, supervisor |
+| `search` | config, mcp, search, youtube | base |
+| `hub` | cli, commands, config, probe, serve, server | base, supervisor, llm, media, speech, search |
+
+The crate `hub` is the package of the repository root, in `src/`. Each other crate is in `crates/NAME/`, with the package name `assistant-hub-NAME`.
+
 | File | Content |
 |---|---|
-| `src/main.rs` | Command line, start and stop |
-| `src/config.rs` | Environment variables |
-| `src/supervisor.rs` | Child processes: start, restart, health probes, the log level of their output (`supervisor/output.rs`) |
+| `src/commands.rs`, `src/cli.rs` | The command line |
+| `src/serve.rs` | Start and stop of the server |
 | `src/server.rs` | Listener, first-byte check, HTTP routes |
-| `src/wyoming/` | Wyoming framing and the STT and TTS handler |
-| `src/stt.rs`, `src/tts.rs`, `src/audio.rs`, `src/gpu.rs` | parakeet.cpp binding, audiocpp client and text cleanup, PCM and WAV, GPU detection and GPU lock |
-| `src/denoise.rs` | Hush binding for the optional STT cleanup (`STT_DENOISE`) |
-| `src/llm/` | The engine choice (`engine.rs`) and the spec of the child process for each start (`specs.rs`), the arguments for llama.cpp (`llamacpp.rs`) and ik_llama.cpp (`ik.rs`) with the shared sampling values (`mod.rs`), the proxy with the deferred tools (`defer.rs`) and the template patches (`template.rs`), the prompt cache, the evaluation (`eval.rs`), and a fake llama-server for tests (`fake.rs`) |
-| `src/search.rs`, `src/youtube.rs`, `src/jellyfin.rs`, `src/mcp.rs` | SearXNG through PyO3, YouTube search, Jellyfin search, MCP |
-| `src/text.rs` | Matching of spoken names against titles, trigram similarity |
-| `build.rs` | Generates the bindings of llama.cpp's C API with bindgen, from the headers of the llama.cpp build in the image |
-| `src/media/` | Media index: EmbeddingGemma 2 through `libllama.so` (`embed.rs`), item texts and Jellyfin's change messages (`docs.rs`), vectors on disk (`index.rs`), sync and gate (`mod.rs`), real-library evaluation (`eval.rs`) |
-| `src/supervisor.rs` | Child processes. A spec source makes the spec for each start, so the LLM can choose its engine anew at every start. |
-| `src/gguf.rs` | Check for truncated model files before the engines load them |
-| `src/probe.rs` | `assistant-hub probe describe|stt|tts|llm` and `assistant-hub healthcheck` |
+| `src/config.rs` | The whole configuration. Each crate reads its own variables in its `config.rs`. |
+| `src/probe.rs` | `assistant-hub probe describe\|stt\|tts\|llm` and `assistant-hub healthcheck` |
+| `crates/supervisor/src/` | Child processes: start, restart, health probes, the log level of their output (`output.rs`). A spec source makes the spec for each start, so the LLM can choose its engine at every start. |
+| `crates/speech/src/` | Wyoming framing and the STT and TTS handler (`wyoming/`), the parakeet.cpp binding (`stt.rs`), the audiocpp client and text cleanup (`tts.rs`), the Hush binding for the optional STT cleanup (`denoise.rs`) |
+| `crates/base/src/` | PCM and WAV (`audio.rs`), GPU detection and GPU lock (`gpu.rs`), matching of spoken names against titles (`text.rs`), the check for truncated model files (`gguf.rs`), environment variables (`env.rs`) |
+| `crates/llm/src/` | The engine choice (`engine.rs`) and the spec of the child process for each start (`specs.rs`), the arguments for llama.cpp (`llamacpp.rs`) and ik_llama.cpp (`ik.rs`) with the shared sampling values (`lib.rs`), the proxy with the deferred tools (`defer.rs`) and the template patches (`template.rs`), the prompt cache (`slots.rs`), the evaluation (`eval.rs`) |
+| `crates/search/src/` | SearXNG through PyO3, YouTube search, MCP |
+| `crates/media/src/` | Jellyfin search and the media index: EmbeddingGemma 2 through `libllama.so` (`embed.rs`), item texts and Jellyfin's change messages (`docs.rs`), vectors on disk (`index.rs`), sync and gate (`lib.rs`), real-library evaluation (`eval.rs`) |
+| `crates/media/build.rs` | Generates the bindings of llama.cpp's C API with bindgen, from the headers of the llama.cpp build in the image |
 
 ## Commands
 
@@ -79,7 +91,7 @@ STT and TTS share one GPU lock, so they never run on the GPU at the same time. T
 | `assistant-hub verify-gguf FILE...` | Check model files |
 | `assistant-hub healthcheck` | Calls `/health`. Exit code 0 means the answer is 200 and `status` is `ok`. |
 | `assistant-hub llm-command` | Prints the command line of the LLM engine for the current environment as JSON, and prepares its files (chat template, cache folder) |
-| `assistant-hub eval llm [--fixture SET] [--base-url URL] [--repeat N] [--out FILE]` | Asks the Assist questions of a set and scores the answers. `assist` (default, `src/llm/assist.json`) has 12 questions, `home-assistant` (`src/llm/assist-ha.json`) has the built-in tools of Home Assistant and 59 questions, and a path loads a fixture file. See "Tests" below. |
+| `assistant-hub eval llm [--fixture SET] [--base-url URL] [--repeat N] [--out FILE]` | Asks the Assist questions of a set and scores the answers. `assist` (default, `crates/llm/src/assist.json`) has 12 questions, `home-assistant` (`crates/llm/src/assist-ha.json`) has the built-in tools of Home Assistant and 59 questions, and a path loads a fixture file. See "Tests" below. |
 | `assistant-hub eval compare A.json B.json` | Decides whether engine B may replace engine A. Exit code 1 means no. |
 
 All of them take `--addr host:port` (default `127.0.0.1:10300`). In the container: `docker exec <name> assistant-hub probe describe`.
@@ -88,7 +100,7 @@ All of them take `--addr host:port` (default `127.0.0.1:10300`). In the containe
 
 `cargo test` needs no model and no GPU. The LLM code has four layers:
 
-1. Unit tests with a fake llama-server (`src/llm/fake.rs`). Its answers come from recordings of the real server in `tests/fixtures/llm/<engine>/`. `scripts/record-llm-fixtures.sh ENGINE BINARY MODEL` writes them. A new engine version that changes an answer shows up as a diff of these files. The tests cover the command line of each model family, the child process spec, the proxy (streaming, key check, errors, a client that leaves), the supervisor (restart, hang, stop with SIGTERM and SIGKILL) and the prompt cache.
+1. Unit tests with a fake llama-server (`crates/testing/src/lib.rs`). Its answers come from recordings of the real server in `tests/fixtures/llm/<engine>/`. `scripts/record-llm-fixtures.sh ENGINE BINARY MODEL` writes them. A new engine version that changes an answer shows up as a diff of these files. The tests cover the command line of each model family, the child process spec, the proxy (streaming, key check, errors, a client that leaves), the supervisor (restart, hang, stop with SIGTERM and SIGKILL) and the prompt cache.
 2. Contract tests with a real engine (`tests/llm_contract.rs`, ignored by default). They check health, the timings, the event stream, the prompt cache, slots, stopping on SIGTERM and the restart on the same port. With a real model they also check tool calls and the thinking apart from the reply. CI runs them for both engines of the image, with a 1 MB model: `scripts/test-engine-contract.sh` (llama.cpp) and `scripts/test-engine-contract.sh ik` do the same on your machine. A test also makes sure that every option the server passes is in the `--help` of the engine that gets it. The top of the file has the command for another engine or model.
 3. The evaluation (`assistant-hub eval llm`). It asks 12 questions several times and scores the tool calls and the answers. Three questions must call no tool, one must not change a list, and one is a known failure that does not count. `scripts/eval-llm.sh REPORT.json` starts the engine with the command line of `assistant-hub llm-command` and writes the report. `eval compare` lets engine B replace engine A only if B answers as well (within 5 points) and is faster (20 % less time per question, or 30 % less time for the first request).
 4. The image test: start the image without a GPU and run `assistant-hub probe` inside it.
@@ -101,7 +113,7 @@ The Dockerfile has these stages, all on Debian 13 "trixie":
 2. parakeet.cpp and llama.cpp as prebuilt Vulkan releases. ik_llama.cpp from source at a pinned commit with the patches of `patches/ik_llama.cpp`, as one binary for any CPU with AVX2 and FMA (`scripts/build-ik-llama.sh`). `libweya_nc.so` of Hush from source at a pinned commit, and its model bundle at a pinned revision with a SHA-256 check.
 3. The default STT and TTS models.
 4. SearXNG at a pinned commit, with its packages in `/opt/searxng/lib` for Python 3.13.
-5. `assistant-hub` with cargo-chef (pinned image tag). Its `build.rs` reads the llama.cpp headers of stage 2: the dependencies build in their own cached layer, so a code change rebuilds only the crate.
+5. `assistant-hub` with cargo-chef (pinned image tag). Its `crates/media/build.rs` reads the llama.cpp headers of stage 2: the dependencies build in their own cached layer, so a code change rebuilds only the crate.
 6. Runtime: `debian:trixie-slim` with Mesa Vulkan drivers (RADV, ANV), `libpython3.13` (for the embedded SearXNG) and `tini`. There is no Python interpreter binary, no pip and no compiler in the image.
 
 `docker-bake.hcl` holds every pinned version. `docker buildx bake final` locally builds the same image as CI.

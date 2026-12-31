@@ -11,8 +11,8 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
-use crate::audio;
-use crate::wyoming::protocol::{Event, read_event, write_event};
+use assistant_hub_base::audio;
+use assistant_hub_speech::wyoming::protocol::{Event, read_event, write_event};
 
 const TIMEOUT: Duration = Duration::from_secs(120);
 

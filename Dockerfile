@@ -62,7 +62,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 
 # ============================================================================
 # llama.cpp: prebuilt Vulkan release, only llama-server and its libraries.
-# The headers of the same tag go to /llama-include: build.rs generates the
+# The headers of the same tag go to /llama-include: crates/media/build.rs generates the
 # Rust bindings of libllama.so (media index) from them.
 # Every binary has RUNPATH $ORIGIN, so its own libggml never collides with the
 # ggml inside libparakeet.so or audiocpp_server.
@@ -130,8 +130,9 @@ FROM lukemathwalker/cargo-chef:${CARGO_CHEF_VERSION}-rust-${RUST_VERSION}-slim-$
 WORKDIR /src
 
 FROM chef AS planner
-COPY Cargo.toml Cargo.lock build.rs ./
+COPY Cargo.toml Cargo.lock ./
 COPY src src
+COPY crates crates
 RUN cargo chef prepare --recipe-path recipe.json
 
 # ============================================================================
@@ -161,7 +162,7 @@ RUN curl -fsSL --retry 3 -o /hush-dfnet16k-onnx.tar.gz \
     && echo "${HUSH_MODEL_SHA256}  /hush-dfnet16k-onnx.tar.gz" | sha256sum -c -
 
 FROM chef AS rust-builder
-# PyO3 links against libpython3.13 of the runtime base. bindgen (build.rs)
+# PyO3 links against libpython3.13 of the runtime base. bindgen (crates/media/build.rs)
 # needs libclang and the llama.cpp headers of the image.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-dev libclang-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -170,8 +171,9 @@ COPY --from=llamacpp-stage /llama-include /llama-include
 ENV LLAMA_INCLUDE_DIR=/llama-include
 COPY --from=planner /src/recipe.json recipe.json
 RUN cargo chef cook --release --locked --recipe-path recipe.json
-COPY Cargo.toml Cargo.lock build.rs ./
+COPY Cargo.toml Cargo.lock ./
 COPY src src
+COPY crates crates
 RUN cargo build --release --locked && install -m755 target/release/assistant-hub /assistant-hub
 
 # ============================================================================

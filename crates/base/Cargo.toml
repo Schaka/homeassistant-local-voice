@@ -1,0 +1,19 @@
+[package]
+name = "assistant-hub-base"
+description = "Environment variables, text, audio, GGUF files and the GPU lock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
