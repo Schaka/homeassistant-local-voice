@@ -1,14 +1,11 @@
 name: CI
 
-# Checks for every push and pull request. The image workflow calls this one
-# first and builds only when it passes.
+# Checks for every pull request. The image workflow calls this one first and
+# builds only when it passes. A pull request of a fork gets no secret and a
+# token that can only read. Each action is pinned to a commit.
 
 on:
-  push:
-    branches-ignore: [main]
-    paths-ignore: ['docs/**', '**.md']
   pull_request:
-    paths-ignore: ['docs/**', '**.md']
   workflow_call:
   # The workflow "Bump pins" starts CI on its branches this way.
   workflow_dispatch:
@@ -16,9 +13,11 @@ on:
 permissions:
   contents: read
 
+# A new commit of a pull request ends the run of the commit before it. Each other
+# run goes to its end.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -26,17 +25,9 @@ env:
   PYO3_PYTHON: python3.13
 
 jobs:
-  fmt:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-        with:
-          cache: false
-      - run: cargo fmt --all --check
-
-  clippy-and-test:
-    runs-on: ubuntu-latest
+  rust:
+    name: Format, clippy and tests
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -46,20 +37,36 @@ jobs:
       # when PYO3_PYTHON changes, so the cached target/ never links against the
       # folder of an older Python.
       - run: echo "PYO3_PYTHON=$pythonLocation/bin/python3.13" >> "$GITHUB_ENV"
-      # Reads rust-toolchain.toml, denies warnings and caches ~/.cargo and target/.
-      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-      # build.rs generates the llama.cpp bindings with bindgen (libclang) from
-      # the headers of LLAMACPP_BUILD, as in the image.
+      # The version and the components come from rust-toolchain.toml.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # crates/media/build.rs generates the llama.cpp bindings with bindgen
+      # (libclang) from the headers of LLAMACPP_BUILD, as in the image.
       - run: sudo apt-get update -q && sudo apt-get install -y -q libclang-dev
       - run: ./scripts/fetch-llama-headers.sh
+      - run: cargo fmt --all --check
+      - name: Check the size of the Rust files
+        # AGENTS.md sets the limit. clippy checks the size of a function.
+        run: |
+          over=$(git ls-files '*.rs' | xargs wc -l | awk '$2 != "total" && $1 > 1000 { print $2 " has " $1 " lines" }')
+          [ -z "$over" ] || { echo "::error::a Rust file is over 1000 lines: $over"; exit 1; }
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - run: cargo build --locked --release
+
+  # The image gets only the files that .dockerignore lets through, so a build
+  # that works in the checkout can fail there.
+  image-rust:
+    name: Rust stage of the image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --target rust-builder .
 
   # The real llama-server of each engine in the image answers the way the
   # recordings in tests/fixtures/llm say. A 1 MB model keeps the job small.
   engine-contract:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -73,7 +80,9 @@ jobs:
       # when PYO3_PYTHON changes, so the cached target/ never links against the
       # folder of an older Python.
       - run: echo "PYO3_PYTHON=$pythonLocation/bin/python3.13" >> "$GITHUB_ENV"
-      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - name: Install the Rust toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: sudo apt-get update -q && sudo apt-get install -y -q libclang-dev libgomp1 cmake
       - run: ./scripts/fetch-llama-headers.sh
       # GitHub and Hugging Face answer 504 for short periods. The job keeps the
@@ -98,12 +107,31 @@ jobs:
           key: ik-${{ hashFiles('docker-bake.hcl', 'scripts/build-ik-llama.sh', 'patches/ik_llama.cpp/*') }}
       - run: ./scripts/test-engine-contract.sh ${{ matrix.engine }}
 
-  deny:
-    runs-on: ubuntu-latest
+  dependencies:
+    name: Licenses, advisories and sources of the crates
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Advisories (RustSec), licenses, banned and duplicate crates, sources.
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          command: check all
+      - name: Install the Rust toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Install cargo-deny
+        # One version with its checksum, so that the check is the same program in each run.
+        env:
+          DENY_VERSION: 0.22.3
+          DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          name="cargo-deny-$DENY_VERSION-x86_64-unknown-linux-musl"
+          curl -sSfL --retry 5 -o "$RUNNER_TEMP/cargo-deny.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$DENY_VERSION/$name.tar.gz"
+          echo "$DENY_SHA256  $RUNNER_TEMP/cargo-deny.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tar.gz" -C "$HOME/.cargo/bin" --strip-components=1 "$name/cargo-deny"
+      - name: Check the dependencies
+        # deny.toml holds the rules.
+        run: cargo deny --locked check
 
+  shell:
+    name: Shell scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run shellcheck
+        run: shellcheck -x -S warning --source-path=SCRIPTDIR $(git ls-files '*.sh')
