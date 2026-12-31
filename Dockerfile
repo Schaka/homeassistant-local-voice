@@ -174,7 +174,7 @@ RUN cargo chef cook --release --locked --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY src src
 COPY crates crates
-RUN cargo build --release --locked && install -m755 target/release/assistant-hub /assistant-hub
+RUN cargo build --release --locked -p assistant-hub && install -m755 target/release/assistant-hub /assistant-hub
 
 # ============================================================================
 # Runtime: Debian trixie slim. libpython3.13 is the only Python part: the hub
