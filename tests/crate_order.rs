@@ -19,7 +19,7 @@ const GROUPS: [Group; 8] = [
     ("base", &["audio", "env", "gguf", "gpu", "text"], &[]),
     ("testing", &["testing"], &[]),
     ("supervisor", &["output"], &["base"]),
-    ("llm", &["config", "defer", "engine", "eval", "ik", "llamacpp", "proxy", "slots", "specs", "template"], &["base", "supervisor"]),
+    ("llm", &["chat_body", "config", "defer", "engine", "eval", "ik", "llamacpp", "proxy", "slots", "specs", "template"], &["base", "supervisor"]),
     ("media", &["config", "docs", "embed", "eval", "index", "jellyfin", "tests"], &["base"]),
     ("speech", &["config", "denoise", "stt", "tts", "wyoming"], &["base", "supervisor"]),
     ("search", &["config", "mcp", "search", "youtube"], &["base"]),

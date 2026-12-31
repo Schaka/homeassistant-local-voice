@@ -16,6 +16,8 @@
 //! second context at normal priority. [`MediaIndex::semantic`] returns a match
 //! only when it stands out from the rest of the library (see [`Gate`]).
 
+#![cfg_attr(not(test), deny(clippy::too_many_lines))]
+
 pub mod config;
 pub mod docs;
 pub mod embed;

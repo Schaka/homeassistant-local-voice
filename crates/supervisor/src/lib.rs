@@ -5,6 +5,8 @@
 //! A [`SpecSource`] makes the spec for each start. The LLM uses this to choose
 //! its engine anew at every start, with the outcome of the last run in hand.
 
+#![cfg_attr(not(test), deny(clippy::too_many_lines))]
+
 use std::future::Future;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -185,66 +187,11 @@ pub fn spawn_source(mut source: impl SpecSource, cancel: CancellationToken) -> J
         let mut last: Option<RunOutcome> = None;
         while !cancel.is_cancelled() {
             let spec = source.next(last).await;
-            let name = spec.name.clone();
-            tracing::info!("[{name}] starting: {} {}", spec.program.display(), spec.args.join(" "));
-            let mut cmd = Command::new(&spec.program);
-            cmd.args(&spec.args).envs(spec.env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-            for key in &spec.env_remove {
-                cmd.env_remove(key);
-            }
             let began = Instant::now();
             let state = Arc::new(RunState::default());
-            let mut ended = Ended::SpawnFailed;
-            match cmd.spawn() {
-                Ok(mut child) => {
-                    spec.starts.fetch_add(1, Ordering::SeqCst);
-                    let tail = output::Tail::default();
-                    let readers: Vec<JoinHandle<()>> = [
-                        child.stdout.take().map(|out| output::forward(name.clone(), out, tail.clone())),
-                        child.stderr.take().map(|err| output::forward(name.clone(), err, tail.clone())),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect();
-                    let fatal = CancellationToken::new();
-                    let watcher =
-                        spec.health.clone().map(|health| tokio::spawn(watch(name.clone(), health, state.clone(), spec.restart_when_healthy, fatal.clone(), cancel.clone())));
-                    tokio::select! {
-                        status = child.wait() => {
-                            ended = Ended::Exited;
-                            match status {
-                                Ok(s) => tracing::warn!("[{name}] exited ({s}), restarting in {RESTART_DELAY:?}"),
-                                Err(e) => tracing::warn!("[{name}] wait failed ({e}), restarting in {RESTART_DELAY:?}"),
-                            }
-                        },
-                        () = cancel.cancelled() => {
-                            if let Some(w) = &watcher {
-                                w.abort();
-                            }
-                            terminate(&name, &mut child).await;
-                            return;
-                        }
-                        () = fatal.cancelled() => {
-                            ended = if state.replace.load(Ordering::SeqCst) { Ended::Replaced } else { Ended::Hung };
-                            terminate(&name, &mut child).await;
-                        }
-                    }
-                    if let Some(w) = watcher {
-                        w.abort();
-                    }
-                    // A grandchild that keeps a pipe open must not stop the restart.
-                    for reader in readers {
-                        let abort = reader.abort_handle();
-                        if tokio::time::timeout(OUTPUT_DRAIN, reader).await.is_err() {
-                            abort.abort();
-                        }
-                    }
-                    if ended != Ended::Replaced {
-                        tail.report(&name);
-                    }
-                }
-                Err(err) => tracing::error!("[{name}] cannot start: {err}"),
-            }
+            let Some(ended) = run_once(spec, &state, &cancel).await else {
+                return;
+            };
             last = Some(RunOutcome { ended, healthy: state.healthy.load(Ordering::SeqCst), ran: began.elapsed() });
             tokio::select! {
                 () = cancel.cancelled() => return,
@@ -252,6 +199,68 @@ pub fn spawn_source(mut source: impl SpecSource, cancel: CancellationToken) -> J
             }
         }
     })
+}
+
+/// Starts the child once and waits until it ends. `None` if the supervisor is cancelled.
+async fn run_once(spec: ChildSpec, state: &Arc<RunState>, cancel: &CancellationToken) -> Option<Ended> {
+    let name = spec.name.clone();
+    tracing::info!("[{name}] starting: {} {}", spec.program.display(), spec.args.join(" "));
+    let mut cmd = Command::new(&spec.program);
+    cmd.args(&spec.args).envs(spec.env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    for key in &spec.env_remove {
+        cmd.env_remove(key);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            tracing::error!("[{name}] cannot start: {err}");
+            return Some(Ended::SpawnFailed);
+        }
+    };
+    spec.starts.fetch_add(1, Ordering::SeqCst);
+    let tail = output::Tail::default();
+    let readers: Vec<JoinHandle<()>> =
+        [child.stdout.take().map(|out| output::forward(name.clone(), out, tail.clone())), child.stderr.take().map(|err| output::forward(name.clone(), err, tail.clone()))]
+            .into_iter()
+            .flatten()
+            .collect();
+    let fatal = CancellationToken::new();
+    let watcher = spec.health.clone().map(|health| tokio::spawn(watch(name.clone(), health, state.clone(), spec.restart_when_healthy, fatal.clone(), cancel.clone())));
+    let ended = tokio::select! {
+        status = child.wait() => {
+            match status {
+                Ok(s) => tracing::warn!("[{name}] exited ({s}), restarting in {RESTART_DELAY:?}"),
+                Err(e) => tracing::warn!("[{name}] wait failed ({e}), restarting in {RESTART_DELAY:?}"),
+            }
+            Ended::Exited
+        },
+        () = cancel.cancelled() => {
+            if let Some(w) = &watcher {
+                w.abort();
+            }
+            terminate(&name, &mut child).await;
+            return None;
+        }
+        () = fatal.cancelled() => {
+            let ended = if state.replace.load(Ordering::SeqCst) { Ended::Replaced } else { Ended::Hung };
+            terminate(&name, &mut child).await;
+            ended
+        }
+    };
+    if let Some(w) = watcher {
+        w.abort();
+    }
+    // A grandchild that keeps a pipe open must not stop the restart.
+    for reader in readers {
+        let abort = reader.abort_handle();
+        if tokio::time::timeout(OUTPUT_DRAIN, reader).await.is_err() {
+            abort.abort();
+        }
+    }
+    if ended != Ended::Replaced {
+        tail.report(&name);
+    }
+    Some(ended)
 }
 
 #[cfg(test)]

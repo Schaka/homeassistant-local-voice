@@ -1,6 +1,9 @@
 //! The optional conversation agent: llama-server as a child process on an
 //! internal port, reached through `/llm/...` on the main port.
 
+#![cfg_attr(not(test), deny(clippy::too_many_lines))]
+
+mod chat_body;
 pub mod config;
 pub mod defer;
 pub mod engine;

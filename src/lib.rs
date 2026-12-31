@@ -6,6 +6,8 @@
 //!
 //! This package composes the crates of `crates/` into the program.
 
+#![cfg_attr(not(test), deny(clippy::too_many_lines))]
+
 pub mod cli;
 mod commands;
 mod config;

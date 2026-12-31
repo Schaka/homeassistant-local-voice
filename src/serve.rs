@@ -6,10 +6,16 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use assistant_hub_base::env::Env;
-use assistant_hub_llm::config::LlmSource;
+use assistant_hub_llm::config::{LlmConfig, LlmSource};
+use assistant_hub_llm::proxy::LlmProxy;
+use assistant_hub_llm::slots::SlotCache;
+use assistant_hub_media::jellyfin::Jellyfin;
+use assistant_hub_media::{MediaConfig, MediaIndex};
+use assistant_hub_search::config::SearchConfig;
 use assistant_hub_search::search::SearchBackend;
-use assistant_hub_speech::config::TtsBackend;
+use assistant_hub_speech::config::{SttConfig, TtsBackend};
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
@@ -111,83 +117,27 @@ async fn run(cfg: Config) -> Result<bool> {
     supervised.push(assistant_hub_supervisor::spawn(assistant_hub_speech::tts::child_spec(&cfg.tts)?, children.clone()));
     let tts: Arc<dyn assistant_hub_speech::tts::TextToSpeech> = Arc::new(assistant_hub_speech::tts::AudioCpp::new(&cfg.tts)?);
 
-    // LLM engine and its prompt cache.
-    let mut slot_cache = None;
-    let llm_proxy = match &cfg.llm {
-        Some(llm_cfg) => {
-            let assistant_hub_llm::specs::Setup { specs, slots_usable, active, starts } = assistant_hub_llm::specs::setup(llm_cfg);
-            supervised.push(assistant_hub_supervisor::spawn_source(specs, children.clone()));
-            if slots_usable {
-                let cache = assistant_hub_llm::slots::SlotCache::new(llm_cfg.internal_port, llm_cfg.slot_dir.clone(), llm_cfg.slot_file(), starts, Duration::from_secs(5))?
-                    .per_engine(active, llm_cfg.slot_file_for(assistant_hub_llm::engine::EngineKind::Ik));
-                tokio::spawn(cache.clone().run(shutdown.clone()));
-                slot_cache = Some(cache);
-            }
-            Some(
-                assistant_hub_llm::proxy::LlmProxy::new(llm_cfg.internal_port, llm_cfg.api_key.clone())?
-                    .with_retry_empty(llm_cfg.reasoning && llm_cfg.retry_empty)
-                    .with_area_in_user(llm_cfg.area_in_user)
-                    .with_deferred_tools(llm_cfg.defer_tools.clone()),
-            )
-        }
+    let llm = match &cfg.llm {
+        Some(llm_cfg) => Some(start_llm(llm_cfg, &children, &shutdown, &mut supervised)?),
         None => None,
     };
-
-    // STT engine, in this process.
-    let stt_cfg = cfg.stt.clone();
-    let stt: Option<Arc<dyn assistant_hub_speech::stt::SpeechToText>> =
-        match tokio::task::spawn_blocking(move || assistant_hub_speech::stt::Parakeet::load(&stt_cfg.lib, &stt_cfg.model)).await? {
-            Ok(p) => Some(Arc::new(p)),
-            Err(err) => {
-                tracing::error!("STT is not available: {err:#}");
-                None
-            }
-        };
-
-    // Optional cleanup of the STT audio (Hush), in this process on the CPU.
-    // A failure leaves STT on the raw audio, it never stops the server.
-    let denoise: Option<Arc<dyn assistant_hub_speech::denoise::Denoise>> = match cfg.stt.denoise.clone() {
-        Some(d) => match tokio::task::spawn_blocking(move || assistant_hub_speech::denoise::Hush::load(&d.lib, &d.model, d.atten_lim_db)).await? {
-            Ok(h) => Some(Arc::new(h)),
-            Err(err) => {
-                tracing::error!("STT cleanup is not available, STT hears the raw audio: {err:#}");
-                None
-            }
-        },
-        None => None,
+    let (llm_proxy, slot_cache) = match llm {
+        Some((proxy, cache)) => (Some(proxy), cache),
+        None => (None, None),
     };
-
-    // Web search, SearXNG in this process.
-    let web_search: Option<Arc<dyn SearchBackend>> = match cfg.search.clone() {
-        Some(search_cfg) => match tokio::task::spawn_blocking(move || assistant_hub_search::search::SearXng::load(&search_cfg)).await? {
-            Ok(s) => Some(Arc::new(assistant_hub_search::search::SearXngBackend(Arc::new(s)))),
-            Err(err) => {
-                tracing::error!("web search is not available: {err:#}");
-                None
-            }
-        },
-        None => None,
-    };
+    let stt = load_stt(&cfg.stt).await?;
+    let denoise = load_denoise(&cfg.stt).await?;
+    let web_search = load_search(cfg.search.clone()).await?;
 
     let youtube = match cfg.youtube.clone() {
         Some(y) => Some(Arc::new(assistant_hub_search::youtube::YouTube::new(y)?)),
         None => None,
     };
-
     let jellyfin = match cfg.jellyfin.clone() {
         Some(j) => Some(Arc::new(assistant_hub_media::jellyfin::Jellyfin::new(j)?)),
         None => None,
     };
-    // The media index loads its model and syncs in the background.
-    let media = match (cfg.media.clone(), &jellyfin) {
-        (Some(m), Some(jf)) => {
-            let index = assistant_hub_media::MediaIndex::new(m, jf.clone());
-            jf.attach_media(index.clone());
-            tokio::spawn(index.clone().run(shutdown.clone()));
-            Some(index)
-        }
-        _ => None,
-    };
+    let media = start_media(cfg.media.clone(), jellyfin.as_ref(), &shutdown);
 
     let voice = Arc::new(assistant_hub_speech::wyoming::Voice {
         stt,
@@ -213,6 +163,12 @@ async fn run(cfg: Config) -> Result<bool> {
     }
 
     shutdown.cancel();
+    stop_children(slot_cache, &children, supervised, server).await;
+    Ok(gpu_lost.is_cancelled())
+}
+
+/// Stops the engines after the request handlers got the shutdown signal.
+async fn stop_children(slot_cache: Option<SlotCache>, children: &CancellationToken, supervised: Vec<JoinHandle<()>>, server: JoinHandle<()>) {
     // Save the prompt cache while llama-server still runs (about 0.3 s).
     if let Some(cache) = slot_cache {
         #[expect(clippy::let_underscore_must_use, reason = "the server stops also when this part takes too long")]
@@ -225,7 +181,74 @@ async fn run(cfg: Config) -> Result<bool> {
     }
     #[expect(clippy::let_underscore_must_use, reason = "the server stops also when this part takes too long")]
     let _ = tokio::time::timeout(Duration::from_secs(2), server).await;
-    Ok(gpu_lost.is_cancelled())
+}
+
+/// Starts llama-server and its prompt cache, and returns the proxy in front of it.
+fn start_llm(llm_cfg: &LlmConfig, children: &CancellationToken, shutdown: &CancellationToken, supervised: &mut Vec<JoinHandle<()>>) -> Result<(LlmProxy, Option<SlotCache>)> {
+    let assistant_hub_llm::specs::Setup { specs, slots_usable, active, starts } = assistant_hub_llm::specs::setup(llm_cfg);
+    supervised.push(assistant_hub_supervisor::spawn_source(specs, children.clone()));
+    let mut slot_cache = None;
+    if slots_usable {
+        let cache = SlotCache::new(llm_cfg.internal_port, llm_cfg.slot_dir.clone(), llm_cfg.slot_file(), starts, Duration::from_secs(5))?
+            .per_engine(active, llm_cfg.slot_file_for(assistant_hub_llm::engine::EngineKind::Ik));
+        tokio::spawn(cache.clone().run(shutdown.clone()));
+        slot_cache = Some(cache);
+    }
+    let proxy = LlmProxy::new(llm_cfg.internal_port, llm_cfg.api_key.clone())?
+        .with_retry_empty(llm_cfg.reasoning && llm_cfg.retry_empty)
+        .with_area_in_user(llm_cfg.area_in_user)
+        .with_deferred_tools(llm_cfg.defer_tools.clone());
+    Ok((proxy, slot_cache))
+}
+
+/// Loads the STT engine into this process. A failure leaves the server without STT.
+async fn load_stt(cfg: &SttConfig) -> Result<Option<Arc<dyn assistant_hub_speech::stt::SpeechToText>>> {
+    let (lib, model) = (cfg.lib.clone(), cfg.model.clone());
+    Ok(match tokio::task::spawn_blocking(move || assistant_hub_speech::stt::Parakeet::load(&lib, &model)).await? {
+        Ok(p) => Some(Arc::new(p)),
+        Err(err) => {
+            tracing::error!("STT is not available: {err:#}");
+            None
+        }
+    })
+}
+
+/// The optional cleanup of the STT audio (Hush), in this process on the CPU. A
+/// failure leaves STT on the raw audio, it never stops the server.
+async fn load_denoise(cfg: &SttConfig) -> Result<Option<Arc<dyn assistant_hub_speech::denoise::Denoise>>> {
+    let Some(d) = cfg.denoise.clone() else {
+        return Ok(None);
+    };
+    Ok(match tokio::task::spawn_blocking(move || assistant_hub_speech::denoise::Hush::load(&d.lib, &d.model, d.atten_lim_db)).await? {
+        Ok(h) => Some(Arc::new(h)),
+        Err(err) => {
+            tracing::error!("STT cleanup is not available, STT hears the raw audio: {err:#}");
+            None
+        }
+    })
+}
+
+/// Web search, SearXNG in this process.
+async fn load_search(cfg: Option<SearchConfig>) -> Result<Option<Arc<dyn SearchBackend>>> {
+    let Some(search_cfg) = cfg else {
+        return Ok(None);
+    };
+    Ok(match tokio::task::spawn_blocking(move || assistant_hub_search::search::SearXng::load(&search_cfg)).await? {
+        Ok(s) => Some(Arc::new(assistant_hub_search::search::SearXngBackend(Arc::new(s)))),
+        Err(err) => {
+            tracing::error!("web search is not available: {err:#}");
+            None
+        }
+    })
+}
+
+/// The media index loads its model and syncs in the background.
+fn start_media(cfg: Option<MediaConfig>, jellyfin: Option<&Arc<Jellyfin>>, shutdown: &CancellationToken) -> Option<Arc<MediaIndex>> {
+    let (cfg, jellyfin) = cfg.zip(jellyfin)?;
+    let index = MediaIndex::new(cfg, jellyfin.clone());
+    jellyfin.attach_media(index.clone());
+    tokio::spawn(index.clone().run(shutdown.clone()));
+    Some(index)
 }
 
 #[cfg(test)]

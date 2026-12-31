@@ -185,61 +185,67 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, voice: Arc<Voic
                 }
             }
             "audio-stop" => {
-                let pcm: Vec<i16> = std::mem::take(&mut audio).into_iter().flat_map(|(f, raw)| audio::to_mono_i16(&raw, f, stt::RATE)).collect();
-                let text = if pcm.is_empty() {
-                    tracing::warn!("STT: audio-stop with no audio received");
-                    String::new()
-                } else {
-                    let bytes = pcm.len() * 2;
-                    match voice.transcribe(pcm).await {
-                        Ok(text) if text.is_empty() => {
-                            tracing::warn!("STT: empty transcript for {bytes} bytes");
-                            text
-                        }
-                        Ok(text) => {
-                            tracing::info!("STT: {text}");
-                            text
-                        }
-                        Err(err) => {
-                            tracing::error!("STT failed: {err:#}");
-                            return Err(err);
-                        }
-                    }
-                };
+                let text = recognize(&voice, std::mem::take(&mut audio)).await?;
                 // Always answer with a transcript, also an empty one. Home
                 // Assistant waits for it; without it the satellite stays in
                 // "listening".
                 write_event(&mut writer, &Event::new("transcript", json!({"text": text}))).await?;
             }
-            "synthesize" => {
-                let text = tts::speakable(event.data.get("text").and_then(Value::as_str).unwrap_or(""));
-                let voice_name = event.data.get("voice").and_then(|v| v.get("name").and_then(Value::as_str).or_else(|| v.get("language").and_then(Value::as_str)));
-                if text.is_empty() {
-                    tracing::warn!("empty synthesis text");
-                    write_event(&mut writer, &Event::new("audio-stop", json!({"timestamp": null}))).await?;
-                } else {
-                    let wav = match voice.synthesize(&text, voice_name).await {
-                        Ok(wav) => wav,
-                        Err(err) => {
-                            tracing::error!("TTS failed: {err:#}");
-                            return Err(err);
-                        }
-                    };
-                    let (fmt, pcm) = audio::parse_wav(&wav)?;
-                    tracing::info!("TTS: {} chars -> {} Hz/{}-bit/{}ch (voice={voice_name:?})", text.chars().count(), fmt.rate, fmt.width * 8, fmt.channels);
-                    let start = json!({"rate": fmt.rate, "width": fmt.width, "channels": fmt.channels, "timestamp": null});
-                    write_event(&mut writer, &Event::new("audio-start", start.clone())).await?;
-                    let chunk_bytes = CHUNK_SAMPLES * usize::from(fmt.width) * usize::from(fmt.channels);
-                    for chunk in pcm.chunks(chunk_bytes.max(1)) {
-                        let ev = Event::new("audio-chunk", start.clone()).with_payload(Bytes::copy_from_slice(chunk));
-                        write_event(&mut writer, &ev).await?;
-                    }
-                    write_event(&mut writer, &Event::new("audio-stop", json!({"timestamp": null}))).await?;
-                }
-            }
+            "synthesize" => speak(&voice, &mut writer, &event).await?,
             other => tracing::debug!("wyoming: ignoring {other}"),
         }
         writer.flush().await?;
     }
     Ok(())
+}
+
+/// The transcript of the collected audio, empty without audio.
+async fn recognize(voice: &Voice, audio: Vec<(Format, Vec<u8>)>) -> Result<String> {
+    let pcm: Vec<i16> = audio.into_iter().flat_map(|(f, raw)| audio::to_mono_i16(&raw, f, stt::RATE)).collect();
+    if pcm.is_empty() {
+        tracing::warn!("STT: audio-stop with no audio received");
+        return Ok(String::new());
+    }
+    let bytes = pcm.len() * 2;
+    match voice.transcribe(pcm).await {
+        Ok(text) => {
+            if text.is_empty() {
+                tracing::warn!("STT: empty transcript for {bytes} bytes");
+            } else {
+                tracing::info!("STT: {text}");
+            }
+            Ok(text)
+        }
+        Err(err) => {
+            tracing::error!("STT failed: {err:#}");
+            Err(err)
+        }
+    }
+}
+
+/// Answers a `synthesize` event with the audio events of the spoken text.
+async fn speak<W: AsyncWrite + Unpin>(voice: &Voice, writer: &mut W, event: &Event) -> Result<()> {
+    let text = tts::speakable(event.data.get("text").and_then(Value::as_str).unwrap_or(""));
+    let voice_name = event.data.get("voice").and_then(|v| v.get("name").and_then(Value::as_str).or_else(|| v.get("language").and_then(Value::as_str)));
+    if text.is_empty() {
+        tracing::warn!("empty synthesis text");
+        return write_event(writer, &Event::new("audio-stop", json!({"timestamp": null}))).await;
+    }
+    let wav = match voice.synthesize(&text, voice_name).await {
+        Ok(wav) => wav,
+        Err(err) => {
+            tracing::error!("TTS failed: {err:#}");
+            return Err(err);
+        }
+    };
+    let (fmt, pcm) = audio::parse_wav(&wav)?;
+    tracing::info!("TTS: {} chars -> {} Hz/{}-bit/{}ch (voice={voice_name:?})", text.chars().count(), fmt.rate, fmt.width * 8, fmt.channels);
+    let start = json!({"rate": fmt.rate, "width": fmt.width, "channels": fmt.channels, "timestamp": null});
+    write_event(writer, &Event::new("audio-start", start.clone())).await?;
+    let chunk_bytes = CHUNK_SAMPLES * usize::from(fmt.width) * usize::from(fmt.channels);
+    for chunk in pcm.chunks(chunk_bytes.max(1)) {
+        let ev = Event::new("audio-chunk", start.clone()).with_payload(Bytes::copy_from_slice(chunk));
+        write_event(writer, &ev).await?;
+    }
+    write_event(writer, &Event::new("audio-stop", json!({"timestamp": null}))).await
 }

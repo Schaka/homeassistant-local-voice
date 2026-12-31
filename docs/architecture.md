@@ -56,7 +56,7 @@ The repository is a Cargo workspace. Each crate is one responsibility. A crate c
 | `base` | audio, env, gguf, gpu, text | none |
 | `testing` | testing | none |
 | `supervisor` | output | base |
-| `llm` | config, defer, engine, eval, ik, llamacpp, proxy, slots, specs, template | base, supervisor |
+| `llm` | chat_body, config, defer, engine, eval, ik, llamacpp, proxy, slots, specs, template | base, supervisor |
 | `media` | config, docs, embed, eval, index, jellyfin, tests | base |
 | `speech` | config, denoise, stt, tts, wyoming | base, supervisor |
 | `search` | config, mcp, search, youtube | base |
@@ -74,7 +74,7 @@ The crate `hub` is the package of the repository root, in `src/`. Each other cra
 | `crates/supervisor/src/` | Child processes: start, restart, health probes, the log level of their output (`output.rs`). A spec source makes the spec for each start, so the LLM can choose its engine at every start. |
 | `crates/speech/src/` | Wyoming framing and the STT and TTS handler (`wyoming/`), the parakeet.cpp binding (`stt.rs`), the audiocpp client and text cleanup (`tts.rs`), the Hush binding for the optional STT cleanup (`denoise.rs`) |
 | `crates/base/src/` | PCM and WAV (`audio.rs`), GPU detection and GPU lock (`gpu.rs`), matching of spoken names against titles (`text.rs`), the check for truncated model files (`gguf.rs`), environment variables (`env.rs`) |
-| `crates/llm/src/` | The engine choice (`engine.rs`) and the spec of the child process for each start (`specs.rs`), the arguments for llama.cpp (`llamacpp.rs`) and ik_llama.cpp (`ik.rs`) with the shared sampling values (`lib.rs`), the proxy with the deferred tools (`defer.rs`) and the template patches (`template.rs`), the prompt cache (`slots.rs`), the evaluation (`eval.rs`) |
+| `crates/llm/src/` | The engine choice (`engine.rs`) and the spec of the child process for each start (`specs.rs`), the arguments for llama.cpp (`llamacpp.rs`) and ik_llama.cpp (`ik.rs`) with the shared sampling values (`lib.rs`), the proxy (`proxy.rs`, `chat_body.rs`) with the deferred tools (`defer.rs`) and the template patches (`template.rs`), the prompt cache (`slots.rs`), the evaluation (`eval.rs`) |
 | `crates/search/src/` | SearXNG through PyO3, YouTube search, MCP |
 | `crates/media/src/` | Jellyfin search and the media index: EmbeddingGemma 2 through `libllama.so` (`embed.rs`), item texts and Jellyfin's change messages (`docs.rs`), vectors on disk (`index.rs`), sync and gate (`lib.rs`), real-library evaluation (`eval.rs`) |
 | `crates/media/build.rs` | Generates the bindings of llama.cpp's C API with bindgen, from the headers of the llama.cpp build in the image |

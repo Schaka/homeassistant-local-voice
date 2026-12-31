@@ -379,24 +379,30 @@ impl Timings {
     }
 }
 
-async fn run_question(client: &Client, fx: &Fixture, q: &Question, repeat: usize, opts: &RunOptions, model: &str) -> Sample {
-    let start = Instant::now();
+/// What one conversation with the model gave.
+#[derive(Default)]
+struct Conversation {
+    calls: Vec<(String, Value)>,
+    reasons: Vec<String>,
+    timings: Timings,
+    tool_error: bool,
+    error: Option<String>,
+    answer: String,
+    rounds: usize,
+}
+
+/// Asks the question and answers the tool calls until the model replies with text.
+async fn converse(client: &Client, fx: &Fixture, q: &Question, opts: &RunOptions, model: &str) -> Conversation {
     let mut messages = vec![json!({"role": "system", "content": fx.system_prompt()}), json!({"role": "user", "content": q.text})];
     let tools = fx.tools_json();
-    let mut calls: Vec<(String, Value)> = Vec::new();
-    let mut reasons = Vec::new();
-    let mut timings = Timings::default();
-    let mut tool_error = false;
-    let mut error = None;
-    let mut answer = String::new();
-    let mut rounds = 0;
+    let mut talk = Conversation::default();
     loop {
-        if rounds == MAX_ROUNDS {
-            reasons.push(format!("still calling tools after {MAX_ROUNDS} rounds"));
-            tool_error = true;
+        if talk.rounds == MAX_ROUNDS {
+            talk.reasons.push(format!("still calling tools after {MAX_ROUNDS} rounds"));
+            talk.tool_error = true;
             break;
         }
-        rounds += 1;
+        talk.rounds += 1;
         let body = json!({
             "model": model, "messages": messages, "tools": tools,
             "temperature": opts.temperature, "top_p": opts.top_p, "stream": false,
@@ -404,34 +410,47 @@ async fn run_question(client: &Client, fx: &Fixture, q: &Question, repeat: usize
         let resp = match client.chat(&body).await {
             Ok(r) => r,
             Err(err) => {
-                error = Some(format!("{err:#}"));
-                reasons.push(format!("request failed: {err:#}"));
+                talk.error = Some(format!("{err:#}"));
+                talk.reasons.push(format!("request failed: {err:#}"));
                 break;
             }
         };
-        timings.add(&resp);
+        talk.timings.add(&resp);
         let msg = resp.pointer("/choices/0/message").unwrap_or(&Value::Null);
-        let wanted: Vec<Value> = msg["tool_calls"].as_array().cloned().unwrap_or_default();
+        let text = msg.get("content").and_then(Value::as_str).unwrap_or("");
+        let wanted: Vec<Value> = msg.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
         if wanted.is_empty() {
-            answer = msg["content"].as_str().unwrap_or("").to_owned();
+            talk.answer = text.to_owned();
             break;
         }
         // Home Assistant sends the text and the tool calls back, never the thinking.
-        messages.push(json!({"role": "assistant", "content": msg["content"].as_str().unwrap_or(""), "tool_calls": wanted}));
+        messages.push(json!({"role": "assistant", "content": text, "tool_calls": wanted}));
         for (i, call) in wanted.iter().enumerate() {
-            let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("").to_owned();
-            let raw = call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or("{}");
-            let args = serde_json::from_str::<Value>(raw).unwrap_or_else(|_| {
-                tool_error = true;
-                reasons.push(format!("the arguments of {name} are no JSON: {raw}"));
-                Value::Null
-            });
-            let id = call["id"].as_str().map_or_else(|| format!("call_{rounds}_{i}"), str::to_owned);
-            let result = q.results.get(&name).or_else(|| fx.default_results.get(&name)).cloned().unwrap_or_else(|| "ok".to_owned());
-            messages.push(json!({"role": "tool", "tool_call_id": id, "content": result}));
-            calls.push((name, args));
+            let fallback_id = format!("call_{}_{i}", talk.rounds);
+            messages.push(answer_call(call, fallback_id, fx, q, &mut talk));
         }
     }
+    talk
+}
+
+/// The tool message that answers one call with the recorded result of the fixture.
+fn answer_call(call: &Value, fallback_id: String, fx: &Fixture, q: &Question, talk: &mut Conversation) -> Value {
+    let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("").to_owned();
+    let raw = call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or("{}");
+    let args = serde_json::from_str::<Value>(raw).unwrap_or_else(|_| {
+        talk.tool_error = true;
+        talk.reasons.push(format!("the arguments of {name} are no JSON: {raw}"));
+        Value::Null
+    });
+    let id = call.get("id").and_then(Value::as_str).map_or(fallback_id, str::to_owned);
+    let result = q.results.get(&name).or_else(|| fx.default_results.get(&name)).cloned().unwrap_or_else(|| "ok".to_owned());
+    talk.calls.push((name, args));
+    json!({"role": "tool", "tool_call_id": id, "content": result})
+}
+
+async fn run_question(client: &Client, fx: &Fixture, q: &Question, repeat: usize, opts: &RunOptions, model: &str) -> Sample {
+    let start = Instant::now();
+    let Conversation { calls, mut reasons, timings, mut tool_error, error, answer, rounds } = converse(client, fx, q, opts, model).await;
     let empty_reply = error.is_none() && answer.trim().is_empty();
     if error.is_none() {
         let tool_reasons = check_tools(q, &calls);
