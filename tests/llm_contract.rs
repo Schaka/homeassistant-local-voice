@@ -26,6 +26,7 @@
 #![expect(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "a test reports a failure by a panic")]
 #![expect(clippy::let_underscore_must_use, reason = "a test stops its engine as well as it can, and a warm-up request has no result to check")]
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -51,6 +52,9 @@ fn env(name: &str) -> String {
 fn tiny() -> bool {
     std::env::var("LLM_CONTRACT_TINY").is_ok_and(|v| v == "1")
 }
+
+/// The engine's output, in the folder of its slot files.
+const LOG: &str = "engine.log";
 
 fn free_port() -> u16 {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -79,13 +83,15 @@ impl Engine {
         let kind = env("LLM_CONTRACT_ENGINE");
         assert!(kind == "llamacpp" || kind == "ik", "LLM_CONTRACT_ENGINE is llamacpp or ik");
         let slots = tempfile::tempdir().unwrap();
+        // A file, not a pipe: nobody has to read it while the engine runs.
+        let log = File::create(slots.path().join(LOG)).unwrap();
         let child = Command::new(env("LLM_CONTRACT_BIN"))
             .args(args(&kind, &PathBuf::from(env("LLM_CONTRACT_MODEL")), port, slots.path()))
             // Some engines write a log file to the working directory.
             .current_dir(slots.path())
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
             .spawn()
             .expect("start the engine");
         let mut e = Self { child, port, kind, slots, http: reqwest::Client::builder().timeout(Duration::from_secs(120)).build().unwrap() };
@@ -101,6 +107,14 @@ impl Engine {
         format!("http://127.0.0.1:{}{path}", self.port)
     }
 
+    /// The last lines that the engine wrote, for the message of a failed start.
+    fn log_tail(&self) -> String {
+        let log = std::fs::read(self.slots.path().join(LOG)).unwrap_or_default();
+        let text = String::from_utf8_lossy(&log);
+        let lines: Vec<&str> = text.lines().collect();
+        lines[lines.len().saturating_sub(30)..].join("\n")
+    }
+
     async fn wait_ready(&mut self, limit: Duration) {
         let end = Instant::now() + limit;
         loop {
@@ -110,9 +124,9 @@ impl Engine {
                 return;
             }
             if let Some(status) = self.child.try_wait().unwrap() {
-                panic!("the engine exited with {status} before it was ready");
+                panic!("the engine exited with {status} before it was ready:\n{}", self.log_tail());
             }
-            assert!(Instant::now() < end, "the engine was not ready after {limit:?}");
+            assert!(Instant::now() < end, "the engine was not ready after {limit:?}:\n{}", self.log_tail());
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
     }
