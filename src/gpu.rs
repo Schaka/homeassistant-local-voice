@@ -18,14 +18,7 @@ use tokio_util::sync::CancellationToken;
 /// recovers on its own. They count only for an engine that runs on the GPU.
 /// On the CPU, a timeout means a long text on a slow CPU, and a restart of the
 /// container does not make the CPU faster.
-const FAULT_SIGNS: &[&str] = &[
-    "device lost",
-    "devicelost",
-    "context is lost",
-    "http error 500",
-    "timed out",
-    "timeout",
-];
+const FAULT_SIGNS: &[&str] = &["device lost", "devicelost", "context is lost", "http error 500", "timed out", "timeout"];
 const FAULT_THRESHOLD: u32 = 3;
 const LOCK_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -49,13 +42,7 @@ impl Gpu {
     /// `lost` fires after 3 GPU faults in a row. The server then exits with an
     /// error, and the restart policy of the container starts it fresh.
     pub fn new(lost: CancellationToken, stt_on_gpu: bool, tts_on_gpu: bool) -> Self {
-        Self {
-            lock: Arc::new(Mutex::new(())),
-            faults: Arc::new(AtomicU32::new(0)),
-            lost,
-            stt_on_gpu,
-            tts_on_gpu,
-        }
+        Self { lock: Arc::new(Mutex::new(())), faults: Arc::new(AtomicU32::new(0)), lost, stt_on_gpu, tts_on_gpu }
     }
 
     fn on_gpu(&self, engine: Speech) -> bool {
@@ -66,9 +53,7 @@ impl Gpu {
     }
 
     pub async fn acquire(&self) -> anyhow::Result<OwnedMutexGuard<()>> {
-        tokio::time::timeout(LOCK_TIMEOUT, self.lock.clone().lock_owned())
-            .await
-            .map_err(|_| anyhow::anyhow!("GPU busy (previous STT/TTS request still running)"))
+        tokio::time::timeout(LOCK_TIMEOUT, self.lock.clone().lock_owned()).await.map_err(|_| anyhow::anyhow!("GPU busy (previous STT/TTS request still running)"))
     }
 
     pub fn success(&self, engine: Speech) {
@@ -103,12 +88,7 @@ impl Gpu {
 /// in the list, because ggml skips CPU devices. An empty list means: run STT
 /// and TTS on the CPU.
 pub fn vulkan_devices(llama_server: &std::path::Path) -> Vec<String> {
-    match std::process::Command::new(llama_server)
-        .arg("--list-devices")
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-    {
+    match std::process::Command::new(llama_server).arg("--list-devices").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output() {
         Ok(out) => parse_device_list(&String::from_utf8_lossy(&out.stdout)),
         Err(err) => {
             tracing::warn!("cannot list GPUs with {}: {err}", llama_server.display());
@@ -143,12 +123,7 @@ mod tests {
     fn three_gpu_faults_trigger_a_restart() {
         let lost = CancellationToken::new();
         let gpu = Gpu::new(lost.clone(), true, true);
-        gpu.failure(
-            Speech::Tts,
-            &anyhow::anyhow!(
-                "error sending request for url (http://127.0.0.1:8100/v1/audio/speech): operation timed out"
-            ),
-        );
+        gpu.failure(Speech::Tts, &anyhow::anyhow!("error sending request for url (http://127.0.0.1:8100/v1/audio/speech): operation timed out"));
         gpu.failure(Speech::Tts, &anyhow::anyhow!("vk: Device Lost"));
         assert!(!lost.is_cancelled());
         gpu.failure(Speech::Tts, &anyhow::anyhow!("HTTP error 500: boom"));

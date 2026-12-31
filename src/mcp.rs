@@ -84,10 +84,7 @@ impl Tools {
         let result = match method {
             "initialize" => {
                 let asked = params["protocolVersion"].as_str().unwrap_or("");
-                let version = PROTOCOL_VERSIONS
-                    .iter()
-                    .find(|v| **v == asked)
-                    .unwrap_or(&PROTOCOL_VERSIONS[0]);
+                let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).unwrap_or(&PROTOCOL_VERSIONS[0]);
                 json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
@@ -96,10 +93,7 @@ impl Tools {
             }
             "ping" => json!({}),
             "tools/list" => json!({"tools": self.list()}),
-            "tools/call" => {
-                self.call(params["name"].as_str().unwrap_or(""), &params["arguments"])
-                    .await
-            }
+            "tools/call" => self.call(params["name"].as_str().unwrap_or(""), &params["arguments"]).await,
             _ => {
                 return Some(json!({
                     "jsonrpc": "2.0", "id": id,
@@ -121,63 +115,31 @@ mod tests {
     impl SearchBackend for Fake {
         fn search(&self, query: String, _max: usize) -> BoxFuture<'_, anyhow::Result<Results>> {
             Box::pin(async move {
-                Ok(Results {
-                    results: vec![Hit {
-                        title: query,
-                        url: "https://example.org/a".into(),
-                        content: "c".into(),
-                        published: String::new(),
-                    }],
-                    ..Default::default()
-                })
+                Ok(Results { results: vec![Hit { title: query, url: "https://example.org/a".into(), content: "c".into(), published: String::new() }], ..Default::default() })
             })
         }
     }
 
     #[tokio::test]
     async fn initialize_list_and_call() {
-        let tools = Tools {
-            web_search: Some(Arc::new(Fake)),
-        };
-        let init = tools
-            .handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}}))
-            .await
-            .unwrap();
+        let tools = Tools { web_search: Some(Arc::new(Fake)) };
+        let init = tools.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}})).await.unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
-        assert!(
-            tools
-                .handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
-                .await
-                .is_none()
-        );
-        let list = tools
-            .handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
-            .await
-            .unwrap();
+        assert!(tools.handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).await.is_none());
+        let list = tools.handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await.unwrap();
         assert_eq!(list["result"]["tools"][0]["name"], "web_search");
-        let call = tools
-            .handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "web_search", "arguments": {"query": "latest news"}}}))
-            .await
-            .unwrap();
+        let call =
+            tools.handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "web_search", "arguments": {"query": "latest news"}}})).await.unwrap();
         let text = call["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(
-            text.contains(&format!("latest news {}", search::current_year())),
-            "{text}"
-        );
-        let unknown = tools
-            .handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "nope"}))
-            .await
-            .unwrap();
+        assert!(text.contains(&format!("latest news {}", search::current_year())), "{text}");
+        let unknown = tools.handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "nope"})).await.unwrap();
         assert_eq!(unknown["error"]["code"], -32601);
     }
 
     #[tokio::test]
     async fn no_tools_without_search() {
         let tools = Tools::default();
-        let list = tools
-            .handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
-            .await
-            .unwrap();
+        let list = tools.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await.unwrap();
         assert_eq!(list["result"]["tools"], json!([]));
     }
 }

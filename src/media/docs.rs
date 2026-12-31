@@ -44,11 +44,7 @@ fn strings(v: &Value) -> Vec<&str> {
 pub fn document(item: &Value) -> Option<Doc> {
     let kind = Kind::from_jellyfin(item["Type"].as_str()?)?;
     let id = item["Id"].as_str()?.to_owned();
-    let name = item["Name"]
-        .as_str()
-        .filter(|n| !n.trim().is_empty())?
-        .trim()
-        .to_owned();
+    let name = item["Name"].as_str().filter(|n| !n.trim().is_empty())?.trim().to_owned();
     let overview = cut(item["Overview"].as_str().unwrap_or(""), OVERVIEW_CHARS);
     let (title, mut parts, series_id, series_name) = match kind {
         Kind::Series | Kind::Movie => {
@@ -68,14 +64,7 @@ pub fn document(item: &Value) -> Option<Doc> {
             if !genres.is_empty() {
                 parts.push(format!("Genres: {}", genres.join(", ")));
             }
-            let actors: Vec<&str> = item["People"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|p| p["Type"] == "Actor")
-                .filter_map(|p| p["Name"].as_str())
-                .take(ACTORS)
-                .collect();
+            let actors: Vec<&str> = item["People"].as_array().into_iter().flatten().filter(|p| p["Type"] == "Actor").filter_map(|p| p["Name"].as_str()).take(ACTORS).collect();
             if !actors.is_empty() {
                 parts.push(format!("Starring {}", actors.join(", ")));
             }
@@ -93,34 +82,15 @@ pub fn document(item: &Value) -> Option<Doc> {
             if !series.is_empty() {
                 what.push_str(&format!(" of {series}"));
             }
-            let title = if series.is_empty() {
-                name.clone()
-            } else {
-                format!("{series}: {name}")
-            };
-            (
-                title,
-                vec![what],
-                item["SeriesId"].as_str().map(str::to_owned),
-                Some(series).filter(|s| !s.is_empty()),
-            )
+            let title = if series.is_empty() { name.clone() } else { format!("{series}: {name}") };
+            (title, vec![what], item["SeriesId"].as_str().map(str::to_owned), Some(series).filter(|s| !s.is_empty()))
         }
     };
     if !overview.is_empty() {
         parts.push(overview);
     }
     let text = embed::document_text(&title, &format!("{}.", parts.join(". ")).replace("..", "."));
-    Some(Doc {
-        entry: Entry {
-            id,
-            kind,
-            name,
-            series_id,
-            series_name,
-            hash: fnv1a(&text),
-        },
-        text,
-    })
+    Some(Doc { entry: Entry { id, kind, name, series_id, series_name, hash: fnv1a(&text) }, text })
 }
 
 /// Item IDs from a `LibraryChanged` message of Jellyfin's WebSocket.
@@ -147,10 +117,7 @@ pub fn library_changes(message: &Value) -> Option<Changes> {
     changed.extend(ids("ItemsUpdated"));
     changed.sort();
     changed.dedup();
-    Some(Changes {
-        changed,
-        removed: ids("ItemsRemoved"),
-    })
+    Some(Changes { changed, removed: ids("ItemsRemoved") })
 }
 
 #[cfg(test)]
@@ -183,10 +150,7 @@ mod tests {
     fn series_with_original_title_and_no_overview() {
         let item = json!({"Type": "Series", "Id": "s1", "Name": "Spy x Family", "OriginalTitle": "SPY×FAMILY"});
         let d = document(&item).unwrap();
-        assert_eq!(
-            d.text,
-            "title: Spy x Family | text: Series. Original title: SPY×FAMILY."
-        );
+        assert_eq!(d.text, "title: Spy x Family | text: Series. Original title: SPY×FAMILY.");
     }
 
     #[test]
@@ -197,10 +161,7 @@ mod tests {
         });
         let d = document(&item).unwrap();
         assert_eq!(d.entry.series_id.as_deref(), Some("s1"));
-        assert_eq!(
-            d.text,
-            "title: Spy x Family: Will They Pass or Fail? | text: Episode 5 of season 1 of Spy x Family. The interview day."
-        );
+        assert_eq!(d.text, "title: Spy x Family: Will They Pass or Fail? | text: Episode 5 of season 1 of Spy x Family. The interview day.");
     }
 
     #[test]
@@ -215,11 +176,7 @@ mod tests {
         let long = "word ".repeat(400);
         let d = document(&json!({"Type": "Movie", "Id": "m", "Name": "X", "Overview": long})).unwrap();
         assert!(d.text.len() < 900);
-        assert!(
-            d.text.ends_with("….") || d.text.ends_with('…'),
-            "{}",
-            &d.text[d.text.len() - 10..]
-        );
+        assert!(d.text.ends_with("….") || d.text.ends_with('…'), "{}", &d.text[d.text.len() - 10..]);
     }
 
     #[test]
@@ -228,18 +185,8 @@ mod tests {
             "ItemsAdded": ["a", "b"], "ItemsUpdated": ["b", "c"], "ItemsRemoved": ["d"],
             "FoldersAddedTo": [], "CollectionFolders": []
         }});
-        assert_eq!(
-            library_changes(&msg).unwrap(),
-            Changes {
-                changed: vec!["a".into(), "b".into(), "c".into()],
-                removed: vec!["d".into()]
-            }
-        );
+        assert_eq!(library_changes(&msg).unwrap(), Changes { changed: vec!["a".into(), "b".into(), "c".into()], removed: vec!["d".into()] });
         assert!(library_changes(&json!({"MessageType": "ForceKeepAlive", "Data": 60})).is_none());
-        assert!(
-            library_changes(&json!({"MessageType": "LibraryChanged", "Data": {}}))
-                .unwrap()
-                .is_empty()
-        );
+        assert!(library_changes(&json!({"MessageType": "LibraryChanged", "Data": {}})).unwrap().is_empty());
     }
 }

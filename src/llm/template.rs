@@ -104,11 +104,7 @@ mod tests {
 
     #[test]
     fn each_family_gets_a_tool_branch_before_the_thinking_branch() {
-        for (family, t) in [
-            (Family::Ling3, LING),
-            (Family::Lfm3, LFM3),
-            (Family::Minicpm5, MINICPM5),
-        ] {
+        for (family, t) in [(Family::Ling3, LING), (Family::Lfm3, LFM3), (Family::Minicpm5, MINICPM5)] {
             let p = patched(family, t);
             let tool = p.find("messages[-1].role").expect("tool branch");
             let think_open = p.rfind("<think>").expect("thinking branch");
@@ -121,13 +117,8 @@ mod tests {
     fn the_deferred_patch_reads_the_template_argument() {
         let line = LFM3_DEFERRED.0;
         let t = format!("{{%- for tool in tools -%}}\n    {line}\n{{%- endfor -%}}");
-        let Outcome::Patched(p) = patch_deferred(&t) else {
-            panic!("no match")
-        };
-        assert!(
-            p.contains("or (deferred_tools is defined and fn.name in deferred_tools) -%}"),
-            "{p}"
-        );
+        let Outcome::Patched(p) = patch_deferred(&t) else { panic!("no match") };
+        assert!(p.contains("or (deferred_tools is defined and fn.name in deferred_tools) -%}"), "{p}");
         assert_eq!(patch_deferred(LFM3), Outcome::NoMatch(0));
     }
 
@@ -146,9 +137,7 @@ mod tests {
     fn real_template() {
         let path = std::env::var("LLM_TEST_MODEL").unwrap();
         let family = Family::parse(&std::env::var("LLM_TEST_FAMILY").unwrap()).unwrap();
-        let t = crate::gguf::metadata_string(std::path::Path::new(&path), "tokenizer.chat_template")
-            .unwrap()
-            .expect("template in the GGUF");
+        let t = crate::gguf::metadata_string(std::path::Path::new(&path), "tokenizer.chat_template").unwrap().expect("template in the GGUF");
         let p = patched(family, &t);
         let start = p.rfind("add_generation_prompt").unwrap();
         println!("{}", &p[start..]);

@@ -85,10 +85,7 @@ pub struct Index {
 
 impl Index {
     pub fn new(dims: usize) -> Self {
-        Self {
-            dims,
-            ..Default::default()
-        }
+        Self { dims, ..Default::default() }
     }
 
     pub fn len(&self) -> usize {
@@ -144,12 +141,7 @@ impl Index {
         }
         self.entries = entries;
         self.vectors = vectors;
-        self.by_id = self
-            .entries
-            .iter()
-            .enumerate()
-            .map(|(i, e)| (e.id.clone(), i))
-            .collect();
+        self.by_id = self.entries.iter().enumerate().map(|(i, e)| (e.id.clone(), i)).collect();
         before - self.entries.len()
     }
 
@@ -159,35 +151,19 @@ impl Index {
         if query.len() != self.dims || limit == 0 {
             return Vec::new();
         }
-        let mut scored: Vec<(usize, f32)> = self
-            .vectors
-            .chunks_exact(self.dims)
-            .map(|v| embed::dot(v, query))
-            .enumerate()
-            .filter(|(i, _)| keep(&self.entries[*i]))
-            .collect();
+        let mut scored: Vec<(usize, f32)> = self.vectors.chunks_exact(self.dims).map(|v| embed::dot(v, query)).enumerate().filter(|(i, _)| keep(&self.entries[*i])).collect();
         let by_score = |a: &(usize, f32), b: &(usize, f32)| b.1.total_cmp(&a.1);
         if scored.len() > limit {
             scored.select_nth_unstable_by(limit - 1, by_score);
             scored.truncate(limit);
         }
         scored.sort_by(by_score);
-        scored
-            .into_iter()
-            .map(|(i, score)| Hit {
-                entry: self.entries[i].clone(),
-                score,
-            })
-            .collect()
+        scored.into_iter().map(|(i, score)| Hit { entry: self.entries[i].clone(), score }).collect()
     }
 
     pub fn save(&self, dir: &Path, fingerprint: &str) -> Result<()> {
         std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-        let header = Header {
-            fingerprint: fingerprint.to_owned(),
-            dims: self.dims,
-            entries: self.entries.clone(),
-        };
+        let header = Header { fingerprint: fingerprint.to_owned(), dims: self.dims, entries: self.entries.clone() };
         let (entries, vectors) = paths(dir);
         let tmp_e = entries.with_extension("json.tmp");
         let tmp_v = vectors.with_extension("f32.tmp");
@@ -215,18 +191,8 @@ impl Index {
             return None;
         }
         let vectors = raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-        let by_id = header
-            .entries
-            .iter()
-            .enumerate()
-            .map(|(i, e)| (e.id.clone(), i))
-            .collect();
-        Some(Self {
-            dims,
-            entries: header.entries,
-            vectors,
-            by_id,
-        })
+        let by_id = header.entries.iter().enumerate().map(|(i, e)| (e.id.clone(), i)).collect();
+        Some(Self { dims, entries: header.entries, vectors, by_id })
     }
 }
 
@@ -239,14 +205,7 @@ mod tests {
     use super::*;
 
     fn entry(id: &str, kind: Kind) -> Entry {
-        Entry {
-            id: id.into(),
-            kind,
-            name: id.into(),
-            series_id: None,
-            series_name: None,
-            hash: fnv1a(id),
-        }
+        Entry { id: id.into(), kind, name: id.into(), series_id: None, series_name: None, hash: fnv1a(id) }
     }
 
     #[test]
@@ -264,10 +223,7 @@ mod tests {
         assert!(ix.upsert(entry("d", Kind::Movie), &[1.0]).is_err());
         let ranked = ix.rank(&[0.0, 1.0], 10, |_| true);
         assert_eq!(ix.rank(&[0.0, 1.0], 1, |_| true).len(), 1);
-        assert_eq!(
-            ranked.iter().map(|h| h.entry.id.as_str()).collect::<Vec<_>>(),
-            ["b", "c", "a"]
-        );
+        assert_eq!(ranked.iter().map(|h| h.entry.id.as_str()).collect::<Vec<_>>(), ["b", "c", "a"]);
         // Replace keeps the position, remove keeps the rest aligned.
         ix.upsert(entry("a", Kind::Movie), &[0.0, 1.0]).unwrap();
         assert_eq!(ix.len(), 3);

@@ -82,11 +82,7 @@ async fn health(State(app): State<Shared>) -> Response {
     // hung engine, but the container must say so until that happens. A busy
     // LLM works on a request and is no fault.
     let ok = stt && tts && llm != "unavailable";
-    let code = if ok {
-        StatusCode::OK
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    };
+    let code = if ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
     (
         code,
         axum::Json(json!({
@@ -107,11 +103,7 @@ async fn health(State(app): State<Shared>) -> Response {
 async fn llm(State(app): State<Shared>, req: Request<Body>) -> Response {
     match &app.llm {
         Some(proxy) => proxy.forward(req).await,
-        None => json_error(
-            StatusCode::NOT_FOUND,
-            "llm_off",
-            "no LLM is configured (LLM_HF_REPO or LLM_MODEL_FILENAME)",
-        ),
+        None => json_error(StatusCode::NOT_FOUND, "llm_off", "no LLM is configured (LLM_HF_REPO or LLM_MODEL_FILENAME)"),
     }
 }
 
@@ -122,13 +114,7 @@ async fn mcp(State(app): State<Shared>, method: axum::http::Method, body: Bytes)
         "DELETE" => StatusCode::OK.into_response(),
         "POST" => {
             let Ok(message) = serde_json::from_slice::<Value>(&body) else {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    axum::Json(
-                        json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}}),
-                    ),
-                )
-                    .into_response();
+                return (StatusCode::BAD_REQUEST, axum::Json(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}}))).into_response();
             };
             let batch = message.is_array();
             let messages = match &message {
@@ -152,11 +138,7 @@ async fn mcp(State(app): State<Shared>, method: axum::http::Method, body: Bytes)
                 // Only notifications or responses.
                 return (StatusCode::ACCEPTED, headers).into_response();
             }
-            let body = if batch {
-                Value::Array(replies)
-            } else {
-                replies.remove(0)
-            };
+            let body = if batch { Value::Array(replies) } else { replies.remove(0) };
             (headers, axum::Json(body)).into_response()
         }
         _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
@@ -165,20 +147,12 @@ async fn mcp(State(app): State<Shared>, method: axum::http::Method, body: Bytes)
 
 async fn web_search(State(app): State<Shared>, Query(q): Query<HashMap<String, String>>) -> Response {
     let Some(backend) = &app.web_search else {
-        return json_error(
-            StatusCode::NOT_FOUND,
-            "search_off",
-            "web search is off (SEARCH_ENABLED)",
-        );
+        return json_error(StatusCode::NOT_FOUND, "search_off", "web search is off (SEARCH_ENABLED)");
     };
     let Some(query) = q.get("q").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
         return json_error(StatusCode::BAD_REQUEST, "missing_q", "the parameter q is missing");
     };
-    let count = q
-        .get("max_results")
-        .and_then(|n| n.parse::<usize>().ok())
-        .unwrap_or(3)
-        .clamp(1, 5);
+    let count = q.get("max_results").and_then(|n| n.parse::<usize>().ok()).unwrap_or(3).clamp(1, 5);
     let query = search::with_year(query, search::current_year());
     match backend.search(query.clone(), count).await {
         Ok(results) => {
@@ -198,23 +172,14 @@ async fn web_search(State(app): State<Shared>, Query(q): Query<HashMap<String, S
 
 async fn youtube_search(State(app): State<Shared>, Query(q): Query<HashMap<String, String>>) -> Response {
     let Some(yt) = &app.youtube else {
-        return json_error(
-            StatusCode::NOT_FOUND,
-            "youtube_off",
-            "YouTube search is off (YOUTUBE_ENABLED)",
-        );
+        return json_error(StatusCode::NOT_FOUND, "youtube_off", "YouTube search is off (YOUTUBE_ENABLED)");
     };
     let Some(query) = q.get("q").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
         return json_error(StatusCode::BAD_REQUEST, "missing_q", "the parameter q is missing");
     };
     match yt.search(query).await {
         Ok(Some(pick)) => {
-            tracing::info!(
-                "youtube {query:?} -> {:?} {} ({})",
-                pick.kind,
-                pick.video_id,
-                pick.title
-            );
+            tracing::info!("youtube {query:?} -> {:?} {} ({})", pick.kind, pick.video_id, pick.title);
             axum::Json(pick).into_response()
         }
         Ok(None) => json_error(StatusCode::NOT_FOUND, "no_result", format!("nothing found for {query}")),
@@ -228,37 +193,21 @@ async fn youtube_search(State(app): State<Shared>, Query(q): Query<HashMap<Strin
 async fn media_status(State(app): State<Shared>) -> Response {
     match &app.media {
         Some(m) => axum::Json(m.status()).into_response(),
-        None => json_error(
-            StatusCode::NOT_FOUND,
-            "media_off",
-            "the media index is off (MEDIA_INDEX)",
-        ),
+        None => json_error(StatusCode::NOT_FOUND, "media_off", "the media index is off (MEDIA_INDEX)"),
     }
 }
 
 async fn media_search(State(app): State<Shared>, Query(q): Query<HashMap<String, String>>) -> Response {
     let Some(media) = &app.media else {
-        return json_error(
-            StatusCode::NOT_FOUND,
-            "media_off",
-            "the media index is off (MEDIA_INDEX)",
-        );
+        return json_error(StatusCode::NOT_FOUND, "media_off", "the media index is off (MEDIA_INDEX)");
     };
     let Some(query) = q.get("q").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
         return json_error(StatusCode::BAD_REQUEST, "missing_q", "the parameter q is missing");
     };
     if !media.ready() {
-        return json_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "not_ready",
-            "the media index is not ready yet",
-        );
+        return json_error(StatusCode::SERVICE_UNAVAILABLE, "not_ready", "the media index is not ready yet");
     }
-    let limit = q
-        .get("limit")
-        .and_then(|n| n.parse::<usize>().ok())
-        .unwrap_or(10)
-        .clamp(1, 100);
+    let limit = q.get("limit").and_then(|n| n.parse::<usize>().ok()).unwrap_or(10).clamp(1, 100);
     let (ranked, best) = match (media.rank(query, limit, |_| true).await, media.semantic(query).await) {
         (Ok(r), Ok(b)) => (r, b),
         (Err(err), _) | (_, Err(err)) => {
@@ -278,32 +227,14 @@ async fn media_search(State(app): State<Shared>, Query(q): Query<HashMap<String,
 
 async fn jellyfin_search(State(app): State<Shared>, Query(q): Query<HashMap<String, String>>) -> Response {
     let Some(jf) = &app.jellyfin else {
-        return json_error(
-            StatusCode::NOT_FOUND,
-            "jellyfin_off",
-            "Jellyfin search is off (JELLYFIN_URL, JELLYFIN_API_KEY)",
-        );
+        return json_error(StatusCode::NOT_FOUND, "jellyfin_off", "Jellyfin search is off (JELLYFIN_URL, JELLYFIN_API_KEY)");
     };
     let Some(query) = q.get("q").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
         return json_error(StatusCode::BAD_REQUEST, "missing_q", "the parameter q is missing");
     };
-    match jf
-        .search(
-            query,
-            q.get("user").map(String::as_str),
-            q.get("devices").map(String::as_str),
-        )
-        .await
-    {
+    match jf.search(query, q.get("user").map(String::as_str), q.get("devices").map(String::as_str)).await {
         Ok(Some(pick)) => {
-            tracing::info!(
-                "jellyfin {query:?} -> {:?} {} S{:?}E{:?} at {} s",
-                pick.kind,
-                pick.title,
-                pick.season,
-                pick.episode,
-                pick.resume_seconds
-            );
+            tracing::info!("jellyfin {query:?} -> {:?} {} S{:?}E{:?} at {} s", pick.kind, pick.title, pick.season, pick.episode, pick.resume_seconds);
             axum::Json(pick).into_response()
         }
         Ok(None) => json_error(StatusCode::NOT_FOUND, "no_result", format!("nothing found for {query}")),
@@ -317,13 +248,7 @@ async fn jellyfin_search(State(app): State<Shared>, Query(q): Query<HashMap<Stri
 /// A client that sends nothing within this time is dropped.
 const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(30);
 
-async fn serve_connection(
-    stream: TcpStream,
-    peer: SocketAddr,
-    app: Shared,
-    router: Router,
-    shutdown: CancellationToken,
-) {
+async fn serve_connection(stream: TcpStream, peer: SocketAddr, app: Shared, router: Router, shutdown: CancellationToken) {
     let _ = stream.set_nodelay(true);
     let mut first = [0u8; 1];
     match tokio::time::timeout(FIRST_BYTE_TIMEOUT, stream.peek(&mut first)).await {
@@ -408,15 +333,7 @@ mod tests {
             info: crate::wyoming::info("stt-model", "alba", &["en".to_owned()]),
             debug_dir: None,
         });
-        let state = Arc::new(AppState {
-            voice,
-            llm,
-            tools: Tools::default(),
-            web_search: None,
-            youtube: None,
-            jellyfin: None,
-            media: None,
-        });
+        let state = Arc::new(AppState { voice, llm, tools: Tools::default(), web_search: None, youtube: None, jellyfin: None, media: None });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = CancellationToken::new();
@@ -432,12 +349,7 @@ mod tests {
     async fn wyoming_and_http_share_one_port() {
         let (addr, shutdown) = start().await;
 
-        let health: Value = reqwest::get(format!("http://{addr}/health"))
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
+        let health: Value = reqwest::get(format!("http://{addr}/health")).await.unwrap().json().await.unwrap();
         assert_eq!(health["stt"], true);
         assert_eq!(health["llm"], "off");
         let off = reqwest::get(format!("http://{addr}/llm/v1/models")).await.unwrap();
@@ -453,9 +365,7 @@ mod tests {
 
         // 0.5 s at 48 kHz stereo in many small chunks becomes 8000 samples at 16 kHz mono.
         let fmt = json!({"rate": 48000, "width": 2, "channels": 2});
-        write_event(&mut w, &Event::new("audio-start", fmt.clone()))
-            .await
-            .unwrap();
+        write_event(&mut w, &Event::new("audio-start", fmt.clone())).await.unwrap();
         for _ in 0..24 {
             let ev = Event::new("audio-chunk", fmt.clone()).with_payload(Bytes::from(vec![0u8; 4000]));
             write_event(&mut w, &ev).await.unwrap();
@@ -465,9 +375,7 @@ mod tests {
         assert_eq!(transcript.kind, "transcript");
         assert_eq!(transcript.data["text"], "8000 samples");
 
-        write_event(&mut w, &Event::new("synthesize", json!({"text": "**Hi** there"})))
-            .await
-            .unwrap();
+        write_event(&mut w, &Event::new("synthesize", json!({"text": "**Hi** there"}))).await.unwrap();
         let mut kinds = Vec::new();
         let mut bytes = 0;
         loop {

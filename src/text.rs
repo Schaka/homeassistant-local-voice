@@ -2,32 +2,15 @@
 //! "Level1Techs", "spy family" and "Spy x Family").
 
 /// Spoken numbers as digits.
-const NUMBER_WORDS: &[(&str, &str)] = &[
-    ("zero", "0"),
-    ("one", "1"),
-    ("two", "2"),
-    ("three", "3"),
-    ("four", "4"),
-    ("five", "5"),
-    ("six", "6"),
-    ("seven", "7"),
-    ("eight", "8"),
-    ("nine", "9"),
-    ("ten", "10"),
-];
+const NUMBER_WORDS: &[(&str, &str)] =
+    &[("zero", "0"), ("one", "1"), ("two", "2"), ("three", "3"), ("four", "4"), ("five", "5"), ("six", "6"), ("seven", "7"), ("eight", "8"), ("nine", "9"), ("ten", "10")];
 
 /// Lowercase words of letters and digits, with spoken numbers as digits.
 pub fn words(s: &str) -> Vec<String> {
     s.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(|w| {
-            NUMBER_WORDS
-                .iter()
-                .find(|(word, _)| *word == w)
-                .map_or(w, |(_, digit)| digit)
-                .to_owned()
-        })
+        .map(|w| NUMBER_WORDS.iter().find(|(word, _)| *word == w).map_or(w, |(_, digit)| digit).to_owned())
         .collect()
 }
 
@@ -81,22 +64,7 @@ pub fn skeleton(s: &str) -> String {
 /// True if the query looks like a title, not a description: at most four
 /// words and none of the words that start a description.
 pub fn title_like(query: &str) -> bool {
-    const DESCRIPTIVE: &[&str] = &[
-        "about",
-        "with",
-        "where",
-        "who",
-        "which",
-        "that",
-        "movie",
-        "film",
-        "show",
-        "series",
-        "anime",
-        "documentary",
-        "one",
-        "episode",
-    ];
+    const DESCRIPTIVE: &[&str] = &["about", "with", "where", "who", "which", "that", "movie", "film", "show", "series", "anime", "documentary", "one", "episode"];
     let w = words(query);
     w.len() <= 4 && !w.iter().any(|x| DESCRIPTIVE.contains(&x.as_str()))
 }
@@ -130,9 +98,6 @@ mod tests {
     #[test]
     fn spoken_forms() {
         assert_eq!(squashed("Level 1 Techs"), squashed("level one techs"));
-        assert_eq!(
-            words("Frieren: Beyond Journey's End"),
-            ["frieren", "beyond", "journey", "s", "end"]
-        );
+        assert_eq!(words("Frieren: Beyond Journey's End"), ["frieren", "beyond", "journey", "s", "end"]);
     }
 }

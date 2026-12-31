@@ -103,11 +103,7 @@ impl Voice {
             .await?;
             samples = match result {
                 Ok((clean, took)) => {
-                    tracing::info!(
-                        "STT cleanup: {:.1} s of audio in {} ms",
-                        clean.len() as f32 / stt::RATE as f32,
-                        took.as_millis()
-                    );
+                    tracing::info!("STT cleanup: {:.1} s of audio in {} ms", clean.len() as f32 / stt::RATE as f32, took.as_millis());
                     if self.debug_dir.is_some() {
                         cleaned = Some(denoise::to_i16(&clean));
                     }
@@ -130,9 +126,7 @@ impl Voice {
                 self.gpu.success(Speech::Stt);
                 if let Some(dir) = self.debug_dir.clone() {
                     let text = text.clone();
-                    tokio::task::spawn_blocking(move || {
-                        stt::save_debug_recording(&dir, &pcm, cleaned.as_deref(), &text)
-                    });
+                    tokio::task::spawn_blocking(move || stt::save_debug_recording(&dir, &pcm, cleaned.as_deref(), &text));
                 }
                 Ok(text)
             }
@@ -178,12 +172,7 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, voice: Arc<Voic
             "transcribe" => {}
             "audio-start" => {
                 format = format_of(&event.data, Format::STT);
-                tracing::info!(
-                    "audio-start: {} Hz/{}-bit/{}ch",
-                    format.rate,
-                    format.width * 8,
-                    format.channels
-                );
+                tracing::info!("audio-start: {} Hz/{}-bit/{}ch", format.rate, format.width * 8, format.channels);
                 audio.clear();
             }
             "audio-chunk" => {
@@ -196,10 +185,7 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, voice: Arc<Voic
                 }
             }
             "audio-stop" => {
-                let pcm: Vec<i16> = std::mem::take(&mut audio)
-                    .into_iter()
-                    .flat_map(|(f, raw)| audio::to_mono_i16(&raw, f, stt::RATE))
-                    .collect();
+                let pcm: Vec<i16> = std::mem::take(&mut audio).into_iter().flat_map(|(f, raw)| audio::to_mono_i16(&raw, f, stt::RATE)).collect();
                 let text = if pcm.is_empty() {
                     tracing::warn!("STT: audio-stop with no audio received");
                     String::new()
@@ -227,11 +213,7 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, voice: Arc<Voic
             }
             "synthesize" => {
                 let text = tts::speakable(event.data.get("text").and_then(Value::as_str).unwrap_or(""));
-                let voice_name = event.data.get("voice").and_then(|v| {
-                    v.get("name")
-                        .and_then(Value::as_str)
-                        .or_else(|| v.get("language").and_then(Value::as_str))
-                });
+                let voice_name = event.data.get("voice").and_then(|v| v.get("name").and_then(Value::as_str).or_else(|| v.get("language").and_then(Value::as_str)));
                 if text.is_empty() {
                     tracing::warn!("empty synthesis text");
                     write_event(&mut writer, &Event::new("audio-stop", json!({"timestamp": null}))).await?;
@@ -244,13 +226,7 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, voice: Arc<Voic
                         }
                     };
                     let (fmt, pcm) = audio::parse_wav(&wav)?;
-                    tracing::info!(
-                        "TTS: {} chars -> {} Hz/{}-bit/{}ch (voice={voice_name:?})",
-                        text.chars().count(),
-                        fmt.rate,
-                        fmt.width * 8,
-                        fmt.channels
-                    );
+                    tracing::info!("TTS: {} chars -> {} Hz/{}-bit/{}ch (voice={voice_name:?})", text.chars().count(), fmt.rate, fmt.width * 8, fmt.channels);
                     let audio_data = json!({"rate": fmt.rate, "width": fmt.width, "channels": fmt.channels});
                     let mut start = audio_data.clone();
                     start["timestamp"] = Value::Null;

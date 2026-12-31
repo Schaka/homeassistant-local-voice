@@ -45,11 +45,7 @@ unsafe impl Sync for Parakeet {}
 
 fn symbol<T: Copy>(lib: &Library, name: &str) -> Result<T> {
     // SAFETY: the type T matches the C declaration in parakeet's capi.h.
-    unsafe {
-        lib.get::<T>(name.as_bytes())
-            .map(|s| *s)
-            .with_context(|| format!("libparakeet: missing symbol {name}"))
-    }
+    unsafe { lib.get::<T>(name.as_bytes()).map(|s| *s).with_context(|| format!("libparakeet: missing symbol {name}")) }
 }
 
 impl Parakeet {
@@ -77,14 +73,7 @@ impl Parakeet {
             bail!("parakeet_capi_load failed for {}", model_path.display());
         }
         tracing::info!("STT model loaded: {}", model_path.display());
-        Ok(Self {
-            _lib: lib,
-            ctx: Mutex::new(Context_ { ctx }),
-            free,
-            transcribe,
-            free_string,
-            last_error,
-        })
+        Ok(Self { _lib: lib, ctx: Mutex::new(Context_ { ctx }), free, transcribe, free_string, last_error })
     }
 }
 
@@ -145,10 +134,7 @@ fn save_debug_inner(dir: &Path, pcm: &[i16], cleaned: Option<&[i16]>, text: &str
     let stem = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S-%3f").to_string();
     std::fs::write(dir.join(format!("{stem}.wav")), crate::audio::wav_bytes(pcm, RATE, 1))?;
     if let Some(clean) = cleaned {
-        std::fs::write(
-            dir.join(format!("{stem}-clean.wav")),
-            crate::audio::wav_bytes(clean, RATE, 1),
-        )?;
+        std::fs::write(dir.join(format!("{stem}-clean.wav")), crate::audio::wav_bytes(clean, RATE, 1))?;
     }
     std::fs::write(dir.join(format!("{stem}.txt")), format!("{text}\n"))?;
     let mut wavs: Vec<PathBuf> = std::fs::read_dir(dir)?
@@ -161,10 +147,7 @@ fn save_debug_inner(dir: &Path, pcm: &[i16], cleaned: Option<&[i16]>, text: &str
         for old in &wavs[..wavs.len() - DEBUG_KEEP] {
             let _ = std::fs::remove_file(old);
             let _ = std::fs::remove_file(old.with_extension("txt"));
-            let _ = std::fs::remove_file(old.with_file_name(format!(
-                "{}-clean.wav",
-                old.file_stem().unwrap_or_default().to_string_lossy()
-            )));
+            let _ = std::fs::remove_file(old.with_file_name(format!("{}-clean.wav", old.file_stem().unwrap_or_default().to_string_lossy())));
         }
     }
     Ok(())

@@ -55,25 +55,14 @@ impl TextToSpeech for AudioCpp {
             if !status.is_success() {
                 let body = resp.text().await.unwrap_or_default();
                 // "http error 500" is one of the GPU fault signs (gpu.rs).
-                bail!(
-                    "HTTP error {}: {}",
-                    status.as_u16(),
-                    body.chars().take(200).collect::<String>()
-                );
+                bail!("HTTP error {}: {}", status.as_u16(), body.chars().take(200).collect::<String>());
             }
             Ok(resp.bytes().await?)
         })
     }
 
     fn healthy(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async move {
-            self.client
-                .get(format!("{}/health", self.base))
-                .timeout(Duration::from_secs(5))
-                .send()
-                .await
-                .is_ok_and(|r| r.status().is_success())
-        })
+        Box::pin(async move { self.client.get(format!("{}/health", self.base)).timeout(Duration::from_secs(5)).send().await.is_ok_and(|r| r.status().is_success()) })
     }
 }
 
@@ -120,10 +109,8 @@ pub fn child_spec(cfg: &TtsConfig) -> Result<ChildSpec> {
 
 static CODE_BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)```.*?```").unwrap());
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]+)\]\([^)]*\)").unwrap());
-static EMPHASIS: LazyLock<[Regex; 4]> =
-    LazyLock::new(|| [r"\*\*(.+?)\*\*", r"__(.+?)__", r"\*(.+?)\*", r"`(.+?)`"].map(|p| Regex::new(p).unwrap()));
-static LINE_PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\s*(#{1,6}\s+|[-*+•]\s+|\d+[.)]\s+|>\s*)").unwrap());
+static EMPHASIS: LazyLock<[Regex; 4]> = LazyLock::new(|| [r"\*\*(.+?)\*\*", r"__(.+?)__", r"\*(.+?)\*", r"`(.+?)`"].map(|p| Regex::new(p).unwrap()));
+static LINE_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(#{1,6}\s+|[-*+•]\s+|\d+[.)]\s+|>\s*)").unwrap());
 static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
 
 /// Turns markdown from the conversation agent into plain spoken sentences.
@@ -160,10 +147,7 @@ mod tests {
 
     #[test]
     fn markdown_becomes_sentences() {
-        assert_eq!(
-            speakable("**Today** it is 12°C.\n- rain in the *evening*\n- see [DWD](https://dwd.de)"),
-            "Today it is 12 degrees. rain in the evening. see DWD."
-        );
+        assert_eq!(speakable("**Today** it is 12°C.\n- rain in the *evening*\n- see [DWD](https://dwd.de)"), "Today it is 12 degrees. rain in the evening. see DWD.");
         assert_eq!(speakable("# Weather\n1. Sunny\n2) Warm!"), "Weather. Sunny. Warm!");
         assert_eq!(speakable("Use `code`:\n```\nx = 1\n```\nDone"), "Use code: Done.");
         assert_eq!(speakable("  \n "), "");

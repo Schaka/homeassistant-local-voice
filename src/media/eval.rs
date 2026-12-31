@@ -105,12 +105,7 @@ fn cases() -> Vec<Case> {
                 }
                 None => (expected, None),
             };
-            Case {
-                category,
-                query,
-                title,
-                episode,
-            }
+            Case { category, query, title, episode }
         })
         .collect()
 }
@@ -119,18 +114,8 @@ fn cases() -> Vec<Case> {
 #[ignore = "needs a Jellyfin server, libllama.so and the model"]
 async fn eval_real_library() {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
-    let jf = Arc::new(
-        Jellyfin::new(JellyfinConfig {
-            url: env("JELLYFIN_URL"),
-            api_key: env("JELLYFIN_API_KEY"),
-            user: env("JELLYFIN_USER"),
-        })
-        .unwrap(),
-    );
-    let threads: i32 = std::env::var("EVAL_THREADS")
-        .ok()
-        .and_then(|t| t.parse().ok())
-        .unwrap_or(8);
+    let jf = Arc::new(Jellyfin::new(JellyfinConfig { url: env("JELLYFIN_URL"), api_key: env("JELLYFIN_API_KEY"), user: env("JELLYFIN_USER") }).unwrap());
+    let threads: i32 = std::env::var("EVAL_THREADS").ok().and_then(|t| t.parse().ok()).unwrap_or(8);
     let mut gate = Gate::default();
     if let Some(s) = std::env::var("EVAL_MIN_SCORE").ok().and_then(|v| v.parse().ok()) {
         gate.min_score = s;
@@ -142,10 +127,7 @@ async fn eval_real_library() {
         lib_llama: PathBuf::from(env("EMBED_TEST_LIB")),
         model: PathBuf::from(env("EMBED_TEST_MODEL")),
         model_url: String::new(),
-        dims: std::env::var("EVAL_DIMS")
-            .ok()
-            .and_then(|d| d.parse().ok())
-            .unwrap_or(512),
+        dims: std::env::var("EVAL_DIMS").ok().and_then(|d| d.parse().ok()).unwrap_or(512),
         threads,
         dir: PathBuf::from(std::env::var("EVAL_INDEX_DIR").unwrap_or_else(|_| "/tmp/media-index-eval".into())),
         episodes: std::env::var("EVAL_EPISODES").map(|v| v != "off").unwrap_or(true),
@@ -171,33 +153,16 @@ async fn eval_real_library() {
         let ok = match (&pick, c.title.is_empty()) {
             (None, true) => true,
             (Some(_), true) | (None, false) => false,
-            (Some(p), false) => {
-                p.title.to_lowercase().starts_with(&c.title.to_lowercase())
-                    && c.episode
-                        .is_none_or(|(s, e)| p.season == Some(s) && p.episode == Some(e))
-            }
+            (Some(p), false) => p.title.to_lowercase().starts_with(&c.title.to_lowercase()) && c.episode.is_none_or(|(s, e)| p.season == Some(s) && p.episode == Some(e)),
         };
         let entry = by_cat.entry(c.category.clone()).or_default();
         entry.1 += 1;
         if ok {
             entry.0 += 1;
         }
-        let got = pick.as_ref().map_or("nothing".to_owned(), |p| {
-            format!(
-                "{} S{:?}E{:?} via {:?} {:.2}",
-                p.title, p.season, p.episode, p.matched, p.score
-            )
-        });
-        let sem_s = sem.as_ref().map_or("-".to_owned(), |s| {
-            format!("{} score {:.3} margin {:.3}", s.name, s.score, s.margin)
-        });
-        println!(
-            "{} {:9} {:60} -> {} [{ms} ms] | semantic: {sem_s}",
-            if ok { "OK  " } else { "FAIL" },
-            c.category,
-            c.query,
-            got
-        );
+        let got = pick.as_ref().map_or("nothing".to_owned(), |p| format!("{} S{:?}E{:?} via {:?} {:.2}", p.title, p.season, p.episode, p.matched, p.score));
+        let sem_s = sem.as_ref().map_or("-".to_owned(), |s| format!("{} score {:.3} margin {:.3}", s.name, s.score, s.margin));
+        println!("{} {:9} {:60} -> {} [{ms} ms] | semantic: {sem_s}", if ok { "OK  " } else { "FAIL" }, c.category, c.query, got);
         if !ok {
             let episodes = episode_intent(&c.query);
             let top = media
@@ -205,16 +170,7 @@ async fn eval_real_library() {
                 .await
                 .unwrap()
                 .iter()
-                .map(|h| {
-                    format!(
-                        "{} {:.3}",
-                        h.entry
-                            .series_name
-                            .clone()
-                            .map_or(h.entry.name.clone(), |s| format!("{s}: {}", h.entry.name)),
-                        h.score
-                    )
-                })
+                .map(|h| format!("{} {:.3}", h.entry.series_name.clone().map_or(h.entry.name.clone(), |s| format!("{s}: {}", h.entry.name)), h.score))
                 .collect::<Vec<_>>()
                 .join(" | ");
             println!("       top 5: {top}");
@@ -232,9 +188,6 @@ async fn eval_real_library() {
     for f in &failures {
         println!("  failed: {f}");
     }
-    let min: f64 = std::env::var("EVAL_MIN_ACCURACY")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0.9);
+    let min: f64 = std::env::var("EVAL_MIN_ACCURACY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9);
     assert!(good as f64 / all as f64 >= min, "accuracy below {min}");
 }

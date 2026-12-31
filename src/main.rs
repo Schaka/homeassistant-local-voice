@@ -147,10 +147,7 @@ impl tracing_subscriber::fmt::time::FormatTime for LocalTime {
 
 fn init_logging() {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")))
         .with_target(false)
         .with_timer(LocalTime)
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
@@ -166,11 +163,7 @@ fn main() -> ExitCode {
     let result = match cli.command.unwrap_or(Command::Serve) {
         Command::Serve => serve(),
         Command::VerifyGguf { files } => {
-            return if files.iter().all(|f| gguf::check(f)) {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            };
+            return if files.iter().all(|f| gguf::check(f)) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
         }
         Command::Healthcheck { addr } => runtime().and_then(|rt| rt.block_on(probe::healthcheck(&addr))),
         Command::LlmEngine => runtime().and_then(|rt| rt.block_on(print_llm_command())),
@@ -197,9 +190,7 @@ fn main() -> ExitCode {
 
 async fn print_llm_command() -> Result<()> {
     let cfg = Config::from_env()?;
-    let llm_cfg = cfg
-        .llm
-        .context("no LLM is configured (LLM_HF_REPO or LLM_MODEL_FILENAME)")?;
+    let llm_cfg = cfg.llm.context("no LLM is configured (LLM_HF_REPO or LLM_MODEL_FILENAME)")?;
     let mut setup = llm::specs::setup(&llm_cfg);
     let (decision, spec) = setup.specs.plan(None).await;
     println!(
@@ -219,18 +210,7 @@ async fn print_llm_command() -> Result<()> {
 
 fn run_eval(what: EvalCmd) -> ExitCode {
     let result = match what {
-        EvalCmd::Llm {
-            fixture,
-            addr,
-            base_url,
-            key,
-            repeat,
-            temperature,
-            top_p,
-            only,
-            timeout,
-            out,
-        } => runtime().and_then(|rt| {
+        EvalCmd::Llm { fixture, addr, base_url, key, repeat, temperature, top_p, only, timeout, out } => runtime().and_then(|rt| {
             rt.block_on(async {
                 let fx = llm::eval::Fixture::load(&fixture)?;
                 let opts = llm::eval::RunOptions {
@@ -252,20 +232,12 @@ fn run_eval(what: EvalCmd) -> ExitCode {
             })
         }),
         EvalCmd::Compare { a, b } => (|| {
-            let read =
-                |p: &PathBuf| -> Result<llm::eval::Report> { Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?) };
+            let read = |p: &PathBuf| -> Result<llm::eval::Report> { Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?) };
             let verdict = llm::eval::compare(&read(&a)?, &read(&b)?, llm::eval::Gate::default());
             for line in &verdict.lines {
                 println!("{line}");
             }
-            println!(
-                "{}",
-                if verdict.pass {
-                    "B may replace A"
-                } else {
-                    "B may not replace A"
-                }
-            );
+            println!("{}", if verdict.pass { "B may replace A" } else { "B may not replace A" });
             Ok(verdict.pass)
         })(),
     };
@@ -328,27 +300,14 @@ fn choose_speech_devices(cfg: &mut Config) {
         cfg.stt.device = Some(if on_gpu { gpus[0].clone() } else { "cpu".to_owned() });
     }
     if cfg.tts.backend == config::TtsBackend::Auto {
-        cfg.tts.backend = if on_gpu {
-            config::TtsBackend::Vulkan
-        } else {
-            config::TtsBackend::Cpu
-        };
+        cfg.tts.backend = if on_gpu { config::TtsBackend::Vulkan } else { config::TtsBackend::Cpu };
     }
     if cfg.tts.threads.is_none() {
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
-        let threads = if cfg.tts.backend == config::TtsBackend::Cpu {
-            cores.min(8)
-        } else {
-            2
-        };
+        let threads = if cfg.tts.backend == config::TtsBackend::Cpu { cores.min(8) } else { 2 };
         cfg.tts.threads = Some(u32::try_from(threads).unwrap_or(2));
     }
-    tracing::info!(
-        "STT device {}, TTS backend {} with {} threads",
-        cfg.stt.device.as_deref().unwrap_or(""),
-        cfg.tts.backend.name(),
-        cfg.tts.threads.unwrap_or(2)
-    );
+    tracing::info!("STT device {}, TTS backend {} with {} threads", cfg.stt.device.as_deref().unwrap_or(""), cfg.tts.backend.name(), cfg.tts.threads.unwrap_or(2));
 }
 
 /// Runs until SIGTERM or SIGINT. Returns true if it stopped because the GPU
@@ -359,11 +318,7 @@ async fn run(cfg: Config) -> Result<bool> {
     let gpu_lost = CancellationToken::new();
     let mut supervised = Vec::new();
     // choose_speech_devices sets both before run.
-    let stt_on_gpu = cfg
-        .stt
-        .device
-        .as_deref()
-        .is_some_and(|device| !device.eq_ignore_ascii_case("cpu"));
+    let stt_on_gpu = cfg.stt.device.as_deref().is_some_and(|device| !device.eq_ignore_ascii_case("cpu"));
     let tts_on_gpu = cfg.tts.backend == config::TtsBackend::Vulkan;
 
     // TTS engine.
@@ -374,22 +329,11 @@ async fn run(cfg: Config) -> Result<bool> {
     let mut slot_cache = None;
     let llm_proxy = match &cfg.llm {
         Some(llm_cfg) => {
-            let llm::specs::Setup {
-                specs,
-                slots_usable,
-                active,
-                starts,
-            } = llm::specs::setup(llm_cfg);
+            let llm::specs::Setup { specs, slots_usable, active, starts } = llm::specs::setup(llm_cfg);
             supervised.push(supervisor::spawn_source(specs, children.clone()));
             if slots_usable {
-                let cache = llm::slots::SlotCache::new(
-                    llm_cfg.internal_port,
-                    llm_cfg.slot_dir.clone(),
-                    llm_cfg.slot_file(),
-                    starts,
-                    Duration::from_secs(5),
-                )?
-                .per_engine(active, llm_cfg.slot_file_for(llm::engine::EngineKind::Ik));
+                let cache = llm::slots::SlotCache::new(llm_cfg.internal_port, llm_cfg.slot_dir.clone(), llm_cfg.slot_file(), starts, Duration::from_secs(5))?
+                    .per_engine(active, llm_cfg.slot_file_for(llm::engine::EngineKind::Ik));
                 tokio::spawn(cache.clone().run(shutdown.clone()));
                 slot_cache = Some(cache);
             }
@@ -405,27 +349,24 @@ async fn run(cfg: Config) -> Result<bool> {
 
     // STT engine, in this process.
     let stt_cfg = cfg.stt.clone();
-    let stt: Option<Arc<dyn stt::SpeechToText>> =
-        match tokio::task::spawn_blocking(move || stt::Parakeet::load(&stt_cfg.lib, &stt_cfg.model)).await? {
-            Ok(p) => Some(Arc::new(p)),
-            Err(err) => {
-                tracing::error!("STT is not available: {err:#}");
-                None
-            }
-        };
+    let stt: Option<Arc<dyn stt::SpeechToText>> = match tokio::task::spawn_blocking(move || stt::Parakeet::load(&stt_cfg.lib, &stt_cfg.model)).await? {
+        Ok(p) => Some(Arc::new(p)),
+        Err(err) => {
+            tracing::error!("STT is not available: {err:#}");
+            None
+        }
+    };
 
     // Optional cleanup of the STT audio (Hush), in this process on the CPU.
     // A failure leaves STT on the raw audio, it never stops the server.
     let denoise: Option<Arc<dyn denoise::Denoise>> = match cfg.stt.denoise.clone() {
-        Some(d) => {
-            match tokio::task::spawn_blocking(move || denoise::Hush::load(&d.lib, &d.model, d.atten_lim_db)).await? {
-                Ok(h) => Some(Arc::new(h)),
-                Err(err) => {
-                    tracing::error!("STT cleanup is not available, STT hears the raw audio: {err:#}");
-                    None
-                }
+        Some(d) => match tokio::task::spawn_blocking(move || denoise::Hush::load(&d.lib, &d.model, d.atten_lim_db)).await? {
+            Ok(h) => Some(Arc::new(h)),
+            Err(err) => {
+                tracing::error!("STT cleanup is not available, STT hears the raw audio: {err:#}");
+                None
             }
-        }
+        },
         None => None,
     };
 
@@ -469,26 +410,10 @@ async fn run(cfg: Config) -> Result<bool> {
         info: wyoming::info(&cfg.stt.model_name, &cfg.tts.voice_id, &cfg.tts.languages_bcp),
         debug_dir: cfg.stt.debug_dir.clone(),
     });
-    let state = Arc::new(server::AppState {
-        voice,
-        llm: llm_proxy,
-        tools: mcp::Tools {
-            web_search: web_search.clone(),
-        },
-        web_search,
-        youtube,
-        jellyfin,
-        media,
-    });
+    let state = Arc::new(server::AppState { voice, llm: llm_proxy, tools: mcp::Tools { web_search: web_search.clone() }, web_search, youtube, jellyfin, media });
 
-    let listener = tokio::net::TcpListener::bind(cfg.listen)
-        .await
-        .with_context(|| format!("cannot listen on {}", cfg.listen))?;
-    tracing::info!(
-        "assistant-hub {} listening on {}",
-        env!("CARGO_PKG_VERSION"),
-        cfg.listen
-    );
+    let listener = tokio::net::TcpListener::bind(cfg.listen).await.with_context(|| format!("cannot listen on {}", cfg.listen))?;
+    tracing::info!("assistant-hub {} listening on {}", env!("CARGO_PKG_VERSION"), cfg.listen);
     let server = tokio::spawn(server::run(listener, state, shutdown.clone()));
 
     let mut term = signal(SignalKind::terminate())?;
@@ -532,9 +457,7 @@ mod tests {
     /// falls back to UTC and the log shows UTC times.
     #[test]
     fn a_named_time_zone_is_found() {
-        let berlin = jiff::tz::db()
-            .get("Europe/Berlin")
-            .expect("Europe/Berlin in the system database");
+        let berlin = jiff::tz::db().get("Europe/Berlin").expect("Europe/Berlin in the system database");
         let winter = jiff::Timestamp::from_second(1_795_464_000).unwrap(); // 2026-11-23T16:00:00Z
         assert_eq!(berlin.to_offset(winter).seconds(), 3600);
     }

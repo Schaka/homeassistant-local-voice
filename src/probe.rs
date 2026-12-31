@@ -16,24 +16,14 @@ use crate::wyoming::protocol::{Event, read_event, write_event};
 
 const TIMEOUT: Duration = Duration::from_secs(120);
 
-async fn connect(
-    addr: &str,
-) -> Result<(
-    BufReader<tokio::net::tcp::OwnedReadHalf>,
-    tokio::net::tcp::OwnedWriteHalf,
-)> {
-    let stream = TcpStream::connect(addr)
-        .await
-        .with_context(|| format!("cannot connect to {addr}"))?;
+async fn connect(addr: &str) -> Result<(BufReader<tokio::net::tcp::OwnedReadHalf>, tokio::net::tcp::OwnedWriteHalf)> {
+    let stream = TcpStream::connect(addr).await.with_context(|| format!("cannot connect to {addr}"))?;
     let (r, w) = stream.into_split();
     Ok((BufReader::new(r), w))
 }
 
 async fn next(reader: &mut BufReader<tokio::net::tcp::OwnedReadHalf>) -> Result<Event> {
-    tokio::time::timeout(TIMEOUT, read_event(reader))
-        .await
-        .context("timeout")??
-        .context("server closed the connection")
+    tokio::time::timeout(TIMEOUT, read_event(reader)).await.context("timeout")??.context("server closed the connection")
 }
 
 pub async fn describe(addr: &str) -> Result<()> {
@@ -52,11 +42,7 @@ pub async fn stt(addr: &str, wav: &Path) -> Result<()> {
     write_event(&mut w, &Event::new("transcribe", json!({}))).await?;
     write_event(&mut w, &Event::new("audio-start", f.clone())).await?;
     for chunk in pcm.chunks(32_000) {
-        write_event(
-            &mut w,
-            &Event::new("audio-chunk", f.clone()).with_payload(Bytes::copy_from_slice(chunk)),
-        )
-        .await?;
+        write_event(&mut w, &Event::new("audio-chunk", f.clone()).with_payload(Bytes::copy_from_slice(chunk))).await?;
     }
     write_event(&mut w, &Event::new("audio-stop", json!({}))).await?;
     let start = std::time::Instant::now();
@@ -95,13 +81,7 @@ pub async fn tts(addr: &str, text: &str, out: &Path) -> Result<()> {
         }
     }
     std::fs::write(out, audio::wav_bytes(&pcm, rate, channels))?;
-    eprintln!(
-        "saved {} ({} Hz, {:.1} s of audio in {:.2} s)",
-        out.display(),
-        rate,
-        pcm.len() as f64 / f64::from(rate.max(1)) / f64::from(channels),
-        start.elapsed().as_secs_f64()
-    );
+    eprintln!("saved {} ({} Hz, {:.1} s of audio in {:.2} s)", out.display(), rate, pcm.len() as f64 / f64::from(rate.max(1)) / f64::from(channels), start.elapsed().as_secs_f64());
     Ok(())
 }
 
@@ -132,16 +112,8 @@ pub async fn llm(addr: &str, prompt: &str, devices: usize, key: Option<&str>) ->
         Some(k) => r.bearer_auth(k),
         None => r,
     };
-    let models: serde_json::Value = auth(client.get(format!("{base}/models")))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    let model = models["data"][0]["id"]
-        .as_str()
-        .context("no model in /llm/v1/models")?
-        .to_owned();
+    let models: serde_json::Value = auth(client.get(format!("{base}/models"))).send().await?.error_for_status()?.json().await?;
+    let model = models["data"][0]["id"].as_str().context("no model in /llm/v1/models")?.to_owned();
     println!("model: {model}");
     let body = json!({
         "model": model,
@@ -160,22 +132,14 @@ pub async fn llm(addr: &str, prompt: &str, devices: usize, key: Option<&str>) ->
         }}],
     });
     let start = std::time::Instant::now();
-    let out: serde_json::Value = auth(client.post(format!("{base}/chat/completions")).json(&body))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let out: serde_json::Value = auth(client.post(format!("{base}/chat/completions")).json(&body)).send().await?.error_for_status()?.json().await?;
     let msg = &out["choices"][0]["message"];
     if let Some(r) = msg["reasoning_content"].as_str().filter(|r| !r.is_empty()) {
         println!("reasoning: {} chars (not spoken)", r.chars().count());
     }
     println!("content: {}", msg["content"].as_str().unwrap_or(""));
     for call in msg["tool_calls"].as_array().into_iter().flatten() {
-        println!(
-            "tool_call: {} {}",
-            call["function"]["name"], call["function"]["arguments"]
-        );
+        println!("tool_call: {} {}", call["function"]["name"], call["function"]["arguments"]);
     }
     let t = &out["timings"];
     println!(
@@ -192,23 +156,15 @@ pub async fn llm(addr: &str, prompt: &str, devices: usize, key: Option<&str>) ->
 /// and reports `"status": "ok"`.
 pub async fn healthcheck(addr: &str) -> Result<()> {
     let mut stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr)).await??;
-    stream
-        .write_all(format!("GET /health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n").as_bytes())
-        .await?;
+    stream.write_all(format!("GET /health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n").as_bytes()).await?;
     let mut buf = Vec::new();
     tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut buf)).await??;
     if !buf.starts_with(b"HTTP/1.1 200") {
-        bail!(
-            "unhealthy: {}",
-            String::from_utf8_lossy(&buf).lines().next().unwrap_or("")
-        );
+        bail!("unhealthy: {}", String::from_utf8_lossy(&buf).lines().next().unwrap_or(""));
     }
     let text = String::from_utf8_lossy(&buf);
     let body = text.split_once("\r\n\r\n").map_or("", |(_, body)| body);
-    let status = serde_json::from_str::<serde_json::Value>(body)
-        .ok()
-        .and_then(|v| v["status"].as_str().map(str::to_owned))
-        .unwrap_or_default();
+    let status = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| v["status"].as_str().map(str::to_owned)).unwrap_or_default();
     if status != "ok" {
         bail!("unhealthy: {body}");
     }

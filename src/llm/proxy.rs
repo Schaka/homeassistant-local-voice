@@ -28,17 +28,7 @@ use super::defer::{self, Deferral, Prepared, ToolCall};
 /// The largest chat request that the proxy buffers for a possible repeat.
 const MAX_CHAT_BODY: usize = 16 * 1024 * 1024;
 
-const HOP_HEADERS: &[&str] = &[
-    "connection",
-    "keep-alive",
-    "proxy-connection",
-    "transfer-encoding",
-    "te",
-    "trailer",
-    "upgrade",
-    "host",
-    "content-length",
-];
+const HOP_HEADERS: &[&str] = &["connection", "keep-alive", "proxy-connection", "transfer-encoding", "te", "trailer", "upgrade", "host", "content-length"];
 
 #[derive(Clone)]
 pub struct LlmProxy {
@@ -123,15 +113,7 @@ impl LlmProxy {
             // under a millisecond.
             .pool_max_idle_per_host(0)
             .build()?;
-        Ok(Self {
-            client,
-            backend: format!("http://127.0.0.1:{port}"),
-            api_key,
-            in_flight: Arc::default(),
-            retry_empty: false,
-            area_in_user: false,
-            defer: None,
-        })
+        Ok(Self { client, backend: format!("http://127.0.0.1:{port}"), api_key, in_flight: Arc::default(), retry_empty: false, area_in_user: false, defer: None })
     }
 
     /// Leaves the tools that match `patterns` out of the prompt until the
@@ -156,12 +138,7 @@ impl LlmProxy {
     /// Probes llama-server's own `/health`. A 2xx answer means the model is
     /// loaded. 503 means that it loads the model.
     pub async fn health(&self) -> LlmHealth {
-        let probe = self
-            .client
-            .get(format!("{}/health", self.backend))
-            .timeout(Duration::from_secs(3))
-            .send()
-            .await;
+        let probe = self.client.get(format!("{}/health", self.backend)).timeout(Duration::from_secs(3)).send().await;
         match probe {
             Ok(resp) if resp.status().is_success() => LlmHealth::Ok,
             Err(err) if err.is_timeout() && self.in_flight.load(Ordering::SeqCst) > 0 => LlmHealth::Busy,
@@ -173,11 +150,7 @@ impl LlmProxy {
         let Some(key) = &self.api_key else {
             return true;
         };
-        headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .is_some_and(|given| given.trim() == key)
+        headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).is_some_and(|given| given.trim() == key)
     }
 
     pub async fn forward(&self, req: Request<Body>) -> Response {
@@ -188,10 +161,7 @@ impl LlmProxy {
         let in_flight = InFlight::new(&self.in_flight);
         let path = backend_path(&parts.uri);
         let url = format!("{}{}", self.backend, path);
-        if (self.retry_empty || self.area_in_user || self.defer.is_some())
-            && parts.method == Method::POST
-            && is_chat_path(&path)
-        {
+        if (self.retry_empty || self.area_in_user || self.defer.is_some()) && parts.method == Method::POST && is_chat_path(&path) {
             return self.forward_chat(&parts.headers, url, body, in_flight).await;
         }
         let method = reqwest::Method::from_bytes(parts.method.as_str().as_bytes()).unwrap_or(reqwest::Method::GET);
@@ -221,47 +191,23 @@ impl LlmProxy {
     /// the proxy answers the search calls of the model itself (`defer.rs`).
     async fn forward_chat(&self, headers: &HeaderMap, url: String, body: Body, in_flight: InFlight) -> Response {
         let Ok(bytes) = axum::body::to_bytes(body, MAX_CHAT_BODY).await else {
-            return error(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "request body is too large",
-                "invalid_request_error",
-            );
+            return error(StatusCode::PAYLOAD_TOO_LARGE, "request body is too large", "invalid_request_error");
         };
         // The prompt of the model is the same for every satellite, so that one
         // cached prefix serves all of them.
-        let bytes = if self.area_in_user {
-            area_to_user_message(&bytes).unwrap_or(bytes)
-        } else {
-            bytes
-        };
+        let bytes = if self.area_in_user { area_to_user_message(&bytes).unwrap_or(bytes) } else { bytes };
         let defer = self.defer.as_ref().and_then(|d| d.prepare(&bytes));
         let bytes = defer.as_ref().and_then(Prepared::bytes).unwrap_or(bytes);
         let retry = self.retry_empty && without_thinking(&bytes).is_some();
-        let resp = match self
-            .outgoing(reqwest::Method::POST, &url, headers)
-            .body(bytes.clone())
-            .send()
-            .await
-        {
+        let resp = match self.outgoing(reqwest::Method::POST, &url, headers).body(bytes.clone()).send().await {
             Ok(resp) => resp,
             Err(err) => return send_error(&err),
         };
         if !resp.status().is_success() || (!retry && defer.is_none()) {
             return relay(resp, in_flight);
         }
-        let chat = Chat {
-            proxy: self.clone(),
-            url,
-            headers: headers.clone(),
-            body: bytes,
-            retry,
-            defer,
-        };
-        if is_event_stream(&resp) {
-            chat.stream(resp, in_flight)
-        } else {
-            chat.json(resp, in_flight).await
-        }
+        let chat = Chat { proxy: self.clone(), url, headers: headers.clone(), body: bytes, retry, defer };
+        if is_event_stream(&resp) { chat.stream(resp, in_flight) } else { chat.json(resp, in_flight).await }
     }
 }
 
@@ -282,12 +228,7 @@ struct Chat {
 impl Chat {
     /// Sends one more request. `None` if llama-server does not accept it.
     async fn send(&self, body: Bytes) -> Option<reqwest::Response> {
-        let resp = self
-            .proxy
-            .outgoing(reqwest::Method::POST, &self.url, &self.headers)
-            .body(body)
-            .send()
-            .await;
+        let resp = self.proxy.outgoing(reqwest::Method::POST, &self.url, &self.headers).body(body).send().await;
         match resp {
             Ok(resp) if resp.status().is_success() => Some(resp),
             Ok(resp) => {
@@ -475,10 +416,7 @@ impl Pumped {
 /// Reads the events of one streamed response and sends them on, except for
 /// the held ones.
 async fn pump(resp: reqwest::Response, tx: &Sender, hold_calls: bool) -> Pumped {
-    let mut out = Pumped {
-        hold_calls,
-        ..Pumped::default()
-    };
+    let mut out = Pumped { hold_calls, ..Pumped::default() };
     let mut upstream = resp.bytes_stream();
     let mut buf: Vec<u8> = Vec::new();
     loop {
@@ -614,19 +552,14 @@ fn reply_is_empty(body: &[u8]) -> bool {
         return false;
     };
     let message = &choice["message"];
-    message["content"].as_str().is_none_or(|s| s.trim().is_empty())
-        && message["tool_calls"].as_array().is_none_or(Vec::is_empty)
+    message["content"].as_str().is_none_or(|s| s.trim().is_empty()) && message["tool_calls"].as_array().is_none_or(Vec::is_empty)
 }
 
 /// The request body with `chat_template_kwargs.enable_thinking` off. `None`
 /// if the body is no JSON object, or thinking is off already.
 fn without_thinking(body: &[u8]) -> Option<Bytes> {
     let mut v: Value = serde_json::from_slice(body).ok()?;
-    let kwargs = v
-        .as_object_mut()?
-        .entry("chat_template_kwargs")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()?;
+    let kwargs = v.as_object_mut()?.entry("chat_template_kwargs").or_insert_with(|| json!({})).as_object_mut()?;
     if kwargs.get("enable_thinking") == Some(&Value::Bool(false)) {
         return None;
     }
@@ -672,19 +605,12 @@ fn is_chat_path(path: &str) -> bool {
 }
 
 fn is_event_stream(resp: &reqwest::Response) -> bool {
-    resp.headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("text/event-stream"))
+    resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/event-stream"))
 }
 
 fn send_error(err: &reqwest::Error) -> Response {
     if err.is_connect() {
-        return error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "llama-server is not ready yet",
-            "unavailable",
-        );
+        return error(StatusCode::SERVICE_UNAVAILABLE, "llama-server is not ready yet", "unavailable");
     }
     tracing::warn!("LLM proxy: {err}");
     error(StatusCode::BAD_GATEWAY, &err.to_string(), "upstream_error")
@@ -697,9 +623,7 @@ fn response_from(status: reqwest::StatusCode, headers: &reqwest::header::HeaderM
             builder = builder.header(name.as_str(), value.as_bytes());
         }
     }
-    builder
-        .body(body)
-        .unwrap_or_else(|err| error(StatusCode::BAD_GATEWAY, &err.to_string(), "upstream_error"))
+    builder.body(body).unwrap_or_else(|err| error(StatusCode::BAD_GATEWAY, &err.to_string(), "upstream_error"))
 }
 
 /// Passes the response through as it comes.
@@ -740,22 +664,11 @@ mod tests {
     }
 
     fn request(method: &str, uri: &str, body: Body) -> Request<Body> {
-        Request::builder()
-            .method(method)
-            .uri(uri)
-            .header("content-type", "application/json")
-            .body(body)
-            .unwrap()
+        Request::builder().method(method).uri(uri).header("content-type", "application/json").body(body).unwrap()
     }
 
     fn chat(stream: bool) -> Request<Body> {
-        request(
-            "POST",
-            "/llm/v1/chat/completions",
-            Body::from(format!(
-                r#"{{"messages":[{{"role":"user","content":"hi"}}],"stream":{stream}}}"#
-            )),
-        )
+        request("POST", "/llm/v1/chat/completions", Body::from(format!(r#"{{"messages":[{{"role":"user","content":"hi"}}],"stream":{stream}}}"#)))
     }
 
     async fn body_text(resp: Response) -> String {
@@ -774,18 +687,10 @@ mod tests {
         let proxy = proxy_to_fake(&fake, None).await;
         let resp = proxy.forward(chat(false)).await;
         assert_eq!(resp.status(), 200);
-        assert!(
-            resp.headers()["content-type"]
-                .to_str()
-                .unwrap()
-                .starts_with("application/json")
-        );
+        assert!(resp.headers()["content-type"].to_str().unwrap().starts_with("application/json"));
         let v: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
         assert_eq!(v["choices"][0]["finish_reason"], "tool_calls");
-        assert_eq!(
-            v["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
-            "HassTurnOn"
-        );
+        assert_eq!(v["choices"][0]["message"]["tool_calls"][0]["function"]["name"], "HassTurnOn");
         // The backend path has no /llm prefix, the body arrived as sent.
         let seen = fake.seen_with("/v1/chat/completions");
         assert_eq!(seen.len(), 1);
@@ -811,11 +716,7 @@ mod tests {
         assert!(arrivals.len() >= 5, "got {} chunks", arrivals.len());
         // The events are 100 ms apart. The first one must come long before the last.
         let last = *arrivals.last().unwrap();
-        assert!(
-            arrivals[0] + Duration::from_millis(400) < last,
-            "first {:?}, last {last:?}",
-            arrivals[0]
-        );
+        assert!(arrivals[0] + Duration::from_millis(400) < last, "first {:?}, last {last:?}", arrivals[0]);
         assert!(text.contains("\"reasoning_content\""));
         assert!(text.trim_end().ends_with("data: [DONE]"));
     }
@@ -831,10 +732,7 @@ mod tests {
         drop(stream);
         let deadline = Instant::now() + Duration::from_secs(5);
         while fake.streams_cut() == 0 {
-            assert!(
-                Instant::now() < deadline,
-                "the backend kept generating for a gone client"
-            );
+            assert!(Instant::now() < deadline, "the backend kept generating for a gone client");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(fake.streams_started(), 1);
@@ -851,8 +749,7 @@ mod tests {
         assert!(fake.seen().is_empty(), "a denied request must not reach the backend");
 
         let mut ok = chat(false);
-        ok.headers_mut()
-            .insert(header::AUTHORIZATION, "Bearer secret".parse().unwrap());
+        ok.headers_mut().insert(header::AUTHORIZATION, "Bearer secret".parse().unwrap());
         assert_eq!(proxy.forward(ok).await.status(), 200);
         let seen = fake.seen_with("/v1/chat/completions");
         assert!(!seen[0].headers.contains_key("authorization"));
@@ -914,11 +811,7 @@ mod tests {
         let proxy = proxy_to_fake(&fake, None).await;
         assert_eq!(proxy.health().await, LlmHealth::Ok);
         fake.set_health(HealthMode::Loading);
-        assert_eq!(
-            proxy.health().await,
-            LlmHealth::Unavailable,
-            "503 while the model loads"
-        );
+        assert_eq!(proxy.health().await, LlmHealth::Unavailable, "503 while the model loads");
         fake.set_health(HealthMode::Ok);
         assert_eq!(proxy.health().await, LlmHealth::Ok);
     }
@@ -931,10 +824,7 @@ mod tests {
         let start = Instant::now();
         assert_eq!(proxy.health().await, LlmHealth::Unavailable);
         let took = start.elapsed();
-        assert!(
-            took >= Duration::from_secs(3) && took < Duration::from_secs(8),
-            "the probe gave up after {took:?}"
-        );
+        assert!(took >= Duration::from_secs(3) && took < Duration::from_secs(8), "the probe gave up after {took:?}");
     }
 
     #[tokio::test]
@@ -954,24 +844,14 @@ mod tests {
     fn sse(deltas: &[&str], finish: &str) -> String {
         let mut out = String::new();
         for d in deltas {
-            out.push_str(&format!(
-                "data: {{\"choices\":[{{\"finish_reason\":null,\"index\":0,\"delta\":{d}}}]}}\n\n"
-            ));
+            out.push_str(&format!("data: {{\"choices\":[{{\"finish_reason\":null,\"index\":0,\"delta\":{d}}}]}}\n\n"));
         }
-        out.push_str(&format!(
-            "data: {{\"choices\":[{{\"finish_reason\":\"{finish}\",\"index\":0,\"delta\":{{}}}}]}}\n\ndata: [DONE]\n\n"
-        ));
+        out.push_str(&format!("data: {{\"choices\":[{{\"finish_reason\":\"{finish}\",\"index\":0,\"delta\":{{}}}}]}}\n\ndata: [DONE]\n\n"));
         out
     }
 
-    const THINKING_ONLY: &[&str] = &[
-        r#"{"role":"assistant","content":null}"#,
-        r#"{"reasoning_content":"<tool_call>x"}"#,
-    ];
-    const TOOL_CALL: &[&str] = &[
-        r#"{"role":"assistant","content":null}"#,
-        r#"{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"T","arguments":"{}"}}]}"#,
-    ];
+    const THINKING_ONLY: &[&str] = &[r#"{"role":"assistant","content":null}"#, r#"{"reasoning_content":"<tool_call>x"}"#];
+    const TOOL_CALL: &[&str] = &[r#"{"role":"assistant","content":null}"#, r#"{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"T","arguments":"{}"}}]}"#];
 
     async fn stream_text(proxy: &LlmProxy) -> String {
         let resp = proxy.forward(chat(true)).await;
@@ -1027,9 +907,7 @@ mod tests {
     }
 
     fn deferring(proxy: LlmProxy) -> LlmProxy {
-        proxy
-            .with_retry_empty(true)
-            .with_deferred_tools(defer::DEFAULT_PATTERNS.iter().map(|p| (*p).to_owned()).collect())
+        proxy.with_retry_empty(true).with_deferred_tools(defer::DEFAULT_PATTERNS.iter().map(|p| (*p).to_owned()).collect())
     }
 
     const SEARCH_CALL: &[&str] = &[
@@ -1051,10 +929,7 @@ mod tests {
     }
 
     fn seen_json(fake: &Fake) -> Vec<Value> {
-        fake.seen_with("/v1/chat/completions")
-            .iter()
-            .map(|s| serde_json::from_slice(&s.body).unwrap())
-            .collect()
+        fake.seen_with("/v1/chat/completions").iter().map(|s| serde_json::from_slice(&s.body).unwrap()).collect()
     }
 
     #[tokio::test]
@@ -1065,43 +940,26 @@ mod tests {
         let text = body_text(proxy.forward(deferred_chat(true, "")).await).await;
         assert!(!text.contains("search_tools"), "{text}");
         assert!(text.contains("intent__HassStartTimer"), "{text}");
-        assert!(
-            text.contains("I need a timer tool."),
-            "the thinking before the call streams on: {text}"
-        );
+        assert!(text.contains("I need a timer tool."), "the thinking before the call streams on: {text}");
         assert_eq!(text.matches("[DONE]").count(), 1, "{text}");
         assert_eq!(text.matches(r#""finish_reason":"tool_calls""#).count(), 1, "{text}");
 
         let seen = seen_json(&fake);
         assert_eq!(seen.len(), 2);
-        assert_eq!(
-            seen[0]["chat_template_kwargs"]["deferred_tools"],
-            json!(["intent__HassStartTimer"])
-        );
+        assert_eq!(seen[0]["chat_template_kwargs"]["deferred_tools"], json!(["intent__HassStartTimer"]));
         assert_eq!(seen[0]["tools"][2]["function"]["name"], "search_tools");
         let step = seen[1]["messages"].as_array().unwrap();
         assert_eq!(step.len(), 4);
-        assert_eq!(
-            step[2]["tool_calls"][0]["function"]["arguments"],
-            r#"{"query":"timer"}"#
-        );
+        assert_eq!(step[2]["tool_calls"][0]["function"]["arguments"], r#"{"query":"timer"}"#);
         let result = step[3]["content"].as_str().unwrap();
-        assert!(
-            result.starts_with("Found 1 tool.\n<additional_tools>\n{\"name\": \"intent__HassStartTimer\""),
-            "{result}"
-        );
+        assert!(result.starts_with("Found 1 tool.\n<additional_tools>\n{\"name\": \"intent__HassStartTimer\""), "{result}");
 
         // The next request of Home Assistant gets the search step back.
         fake.set_stream_script(vec![sse(TOOL_CALL, "tool_calls")]);
         let history = r#",{"role":"assistant","content":"","tool_calls":[{"id":"t1","type":"function","function":{"name":"intent__HassStartTimer","arguments":"{\"minutes\":5}"}}]},{"role":"tool","tool_call_id":"t1","content":"ok"}"#;
         body_text(proxy.forward(deferred_chat(true, history)).await).await;
         let seen = seen_json(&fake);
-        let roles: Vec<&str> = seen[2]["messages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|m| m["role"].as_str().unwrap())
-            .collect();
+        let roles: Vec<&str> = seen[2]["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect();
         assert_eq!(roles, ["system", "user", "assistant", "tool", "assistant", "tool"]);
         assert_eq!(seen[2]["messages"][2]["tool_calls"][0]["id"], "s1");
     }
@@ -1109,16 +967,10 @@ mod tests {
     #[tokio::test]
     async fn the_proxy_answers_a_search_in_a_reply_that_is_not_streamed() {
         let fake = Fake::default();
-        fake.set_chat_script(vec![
-            json_reply("s1", "search_tools", r#"{"query":"timer"}"#),
-            json_reply("t1", "intent__HassStartTimer", "{}"),
-        ]);
+        fake.set_chat_script(vec![json_reply("s1", "search_tools", r#"{"query":"timer"}"#), json_reply("t1", "intent__HassStartTimer", "{}")]);
         let proxy = deferring(proxy_to_fake(&fake, None).await);
         let v: Value = serde_json::from_str(&body_text(proxy.forward(deferred_chat(false, "")).await).await).unwrap();
-        assert_eq!(
-            v["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
-            "intent__HassStartTimer"
-        );
+        assert_eq!(v["choices"][0]["message"]["tool_calls"][0]["function"]["name"], "intent__HassStartTimer");
         assert_eq!(seen_json(&fake).len(), 2);
     }
 
@@ -1168,9 +1020,7 @@ mod tests {
 
     #[test]
     fn helpers() {
-        assert!(reply_is_empty(
-            br#"{"choices":[{"message":{"content":" ","tool_calls":[]}}]}"#
-        ));
+        assert!(reply_is_empty(br#"{"choices":[{"message":{"content":" ","tool_calls":[]}}]}"#));
         assert!(!reply_is_empty(br#"{"choices":[{"message":{"content":"hi"}}]}"#));
         assert!(!reply_is_empty(b"not json"));
         let b = without_thinking(br#"{"a":1}"#).unwrap();
@@ -1193,26 +1043,15 @@ mod tests {
         assert!(system.contains("intent tools.\n\nFollow these"), "{system}");
         assert_eq!(out["messages"][1]["content"], "first");
         let last = out["messages"][3]["content"].as_str().unwrap();
-        assert!(
-            last.starts_with("(You are in area Kitchen (floor Downstairs)"),
-            "{last}"
-        );
+        assert!(last.starts_with("(You are in area Kitchen (floor Downstairs)"), "{last}");
         assert!(last.ends_with("\nturn on the lights"), "{last}");
         // The system messages of two satellites are the same afterwards.
         let other = br#"{"messages":[{"role":"system","content":"Intro\nWhen controlling Home Assistant always call the intent tools.\nYou are in area Bedroom (floor Upstairs) and all generic commands should target this area.\n\nFollow these instructions."},{"role":"user","content":"x"}]}"#;
         let other: Value = serde_json::from_slice(&area_to_user_message(other).unwrap()).unwrap();
         assert_eq!(other["messages"][0]["content"], out["messages"][0]["content"]);
         // No line, no user message, no JSON: unchanged.
-        assert!(
-            area_to_user_message(
-                br#"{"messages":[{"role":"system","content":"Intro"},{"role":"user","content":"x"}]}"#
-            )
-            .is_none()
-        );
-        assert!(
-            area_to_user_message(br#"{"messages":[{"role":"system","content":"You are in area A (floor B) x."}]}"#)
-                .is_none()
-        );
+        assert!(area_to_user_message(br#"{"messages":[{"role":"system","content":"Intro"},{"role":"user","content":"x"}]}"#).is_none());
+        assert!(area_to_user_message(br#"{"messages":[{"role":"system","content":"You are in area A (floor B) x."}]}"#).is_none());
         assert!(area_to_user_message(b"nope").is_none());
     }
 
@@ -1221,28 +1060,16 @@ mod tests {
         let fake = Fake::default();
         let proxy = proxy_to_fake(&fake, None).await.with_area_in_user(true);
         let body = r#"{"stream":false,"messages":[{"role":"system","content":"A\nYou are in area Hallway (floor Downstairs) and x.\nB"},{"role":"user","content":"hi"}]}"#;
-        let resp = proxy
-            .forward(request("POST", "/llm/v1/chat/completions", Body::from(body)))
-            .await;
+        let resp = proxy.forward(request("POST", "/llm/v1/chat/completions", Body::from(body))).await;
         assert_eq!(resp.status(), 200);
         let seen = fake.seen_with("/v1/chat/completions");
         let sent: Value = serde_json::from_slice(&seen[0].body).unwrap();
         assert_eq!(sent["messages"][0]["content"], "A\nB");
-        assert!(
-            sent["messages"][1]["content"]
-                .as_str()
-                .unwrap()
-                .starts_with("(You are in area Hallway")
-        );
+        assert!(sent["messages"][1]["content"].as_str().unwrap().starts_with("(You are in area Hallway"));
         // Off: the body arrives as sent.
         let fake = Fake::default();
         let proxy = proxy_to_fake(&fake, None).await;
-        proxy
-            .forward(request("POST", "/llm/v1/chat/completions", Body::from(body)))
-            .await;
-        assert!(
-            String::from_utf8_lossy(&fake.seen_with("/v1/chat/completions")[0].body)
-                .contains("A\\nYou are in area Hallway")
-        );
+        proxy.forward(request("POST", "/llm/v1/chat/completions", Body::from(body))).await;
+        assert!(String::from_utf8_lossy(&fake.seen_with("/v1/chat/completions")[0].body).contains("A\\nYou are in area Hallway"));
     }
 }

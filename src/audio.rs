@@ -10,11 +10,7 @@ pub struct Format {
 }
 
 impl Format {
-    pub const STT: Self = Self {
-        rate: 16_000,
-        width: 2,
-        channels: 1,
-    };
+    pub const STT: Self = Self { rate: 16_000, width: 2, channels: 1 };
 }
 
 fn decode_sample(bytes: &[u8]) -> i32 {
@@ -98,18 +94,10 @@ pub fn parse_wav(data: &[u8]) -> Result<(Format, &[u8])> {
                 bail!("WAV fmt chunk truncated");
             }
             let f = &data[body..body + 16];
-            format = Some(Format {
-                channels: u16::from_le_bytes([f[2], f[3]]),
-                rate: u32::from_le_bytes([f[4], f[5], f[6], f[7]]),
-                width: u16::from_le_bytes([f[14], f[15]]) / 8,
-            });
+            format = Some(Format { channels: u16::from_le_bytes([f[2], f[3]]), rate: u32::from_le_bytes([f[4], f[5], f[6], f[7]]), width: u16::from_le_bytes([f[14], f[15]]) / 8 });
         } else if id == b"data" {
             let fmt = format.ok_or_else(|| anyhow::anyhow!("WAV data before fmt"))?;
-            let end = if size == 0 || size == 0xFFFF_FFFF {
-                data.len()
-            } else {
-                (body + size).min(data.len())
-            };
+            let end = if size == 0 || size == 0xFFFF_FFFF { data.len() } else { (body + size).min(data.len()) };
             return Ok((fmt, &data[body..end]));
         }
         pos = body + size + (size & 1);
@@ -126,14 +114,7 @@ mod tests {
         let pcm = [0i16, 1000, -1000, i16::MAX];
         let wav = wav_bytes(&pcm, 24_000, 1);
         let (fmt, data) = parse_wav(&wav).unwrap();
-        assert_eq!(
-            fmt,
-            Format {
-                rate: 24_000,
-                width: 2,
-                channels: 1
-            }
-        );
+        assert_eq!(fmt, Format { rate: 24_000, width: 2, channels: 1 });
         assert_eq!(data.len(), 8);
     }
 
@@ -144,15 +125,7 @@ mod tests {
             data.extend_from_slice(&1000i16.to_le_bytes());
             data.extend_from_slice(&3000i16.to_le_bytes());
         }
-        let out = to_mono_i16(
-            &data,
-            Format {
-                rate: 48_000,
-                width: 2,
-                channels: 2,
-            },
-            16_000,
-        );
+        let out = to_mono_i16(&data, Format { rate: 48_000, width: 2, channels: 2 }, 16_000);
         assert_eq!(out.len(), 16);
         assert!(out.iter().all(|&s| s == 2000));
     }

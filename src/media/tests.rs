@@ -65,10 +65,7 @@ fn episode(id: &str, series_id: &str, series: &str, name: &str, overview: &str) 
 
 async fn items(AxState(f): AxState<FakeJellyfin>, Query(q): Query<HashMap<String, String>>) -> axum::Json<Value> {
     f.requests.fetch_add(1, Ordering::SeqCst);
-    let types: Vec<String> = q
-        .get("IncludeItemTypes")
-        .map(|t| t.split(',').map(str::to_owned).collect())
-        .unwrap_or_default();
+    let types: Vec<String> = q.get("IncludeItemTypes").map(|t| t.split(',').map(str::to_owned).collect()).unwrap_or_default();
     let ids: Option<Vec<String>> = q.get("Ids").map(|i| i.split(',').map(str::to_owned).collect());
     let all: Vec<Value> = f
         .items
@@ -76,10 +73,7 @@ async fn items(AxState(f): AxState<FakeJellyfin>, Query(q): Query<HashMap<String
         .unwrap()
         .iter()
         .filter(|i| types.iter().any(|t| i["Type"] == t.as_str()))
-        .filter(|i| {
-            ids.as_ref()
-                .is_none_or(|ids| ids.iter().any(|id| i["Id"] == id.as_str()))
-        })
+        .filter(|i| ids.as_ref().is_none_or(|ids| ids.iter().any(|id| i["Id"] == id.as_str())))
         .cloned()
         .collect();
     let start: usize = q.get("StartIndex").and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -97,14 +91,7 @@ async fn fake_server(fake: FakeJellyfin) -> String {
 }
 
 fn jellyfin(url: &str) -> Arc<Jellyfin> {
-    Arc::new(
-        Jellyfin::new(JellyfinConfig {
-            url: url.to_owned(),
-            api_key: "key".into(),
-            user: "alex".into(),
-        })
-        .unwrap(),
-    )
+    Arc::new(Jellyfin::new(JellyfinConfig { url: url.to_owned(), api_key: "key".into(), user: "alex".into() }).unwrap())
 }
 
 fn config(dir: &std::path::Path) -> MediaConfig {
@@ -116,49 +103,18 @@ fn config(dir: &std::path::Path) -> MediaConfig {
         threads: 1,
         dir: dir.to_owned(),
         episodes: true,
-        gate: Gate {
-            min_score: 0.3,
-            min_margin: 0.1,
-        },
+        gate: Gate { min_score: 0.3, min_margin: 0.1 },
     }
 }
 
 fn library() -> Vec<Value> {
     vec![
-        series(
-            "s1",
-            "Spy x Family",
-            "A spy, an assassin and a telepath girl form a fake family.",
-        ),
-        episode(
-            "e1",
-            "s1",
-            "Spy x Family",
-            "Operation Strix",
-            "Loid adopts Anya from an orphanage.",
-        ),
-        episode(
-            "e2",
-            "s1",
-            "Spy x Family",
-            "The Dog",
-            "The family adopts a big white dog that sees the future.",
-        ),
-        movie(
-            "m1",
-            "Dune",
-            "Paul travels to the desert planet Arrakis with giant sand worms.",
-        ),
-        movie(
-            "m2",
-            "Interstellar",
-            "A farmer astronaut flies through a wormhole near a black hole.",
-        ),
-        movie(
-            "m3",
-            "Office Space",
-            "Three office workers hate their jobs and plan revenge.",
-        ),
+        series("s1", "Spy x Family", "A spy, an assassin and a telepath girl form a fake family."),
+        episode("e1", "s1", "Spy x Family", "Operation Strix", "Loid adopts Anya from an orphanage."),
+        episode("e2", "s1", "Spy x Family", "The Dog", "The family adopts a big white dog that sees the future."),
+        movie("m1", "Dune", "Paul travels to the desert planet Arrakis with giant sand worms."),
+        movie("m2", "Interstellar", "A farmer astronaut flies through a wormhole near a black hole."),
+        movie("m3", "Office Space", "Three office workers hate their jobs and plan revenge."),
     ]
 }
 
@@ -167,9 +123,7 @@ async fn index_with(items: Vec<Value>, dir: &std::path::Path) -> (Arc<MediaIndex
     *fake.items.lock().unwrap() = items;
     let url = fake_server(fake.clone()).await;
     let ix = MediaIndex::new(config(dir), jellyfin(&url));
-    let emb = Arc::new(FakeEmbedder {
-        calls: AtomicUsize::new(0),
-    });
+    let emb = Arc::new(FakeEmbedder { calls: AtomicUsize::new(0) });
     ix.use_embedders(emb.clone(), emb.clone()).unwrap();
     (ix, fake, emb)
 }
@@ -206,9 +160,7 @@ async fn full_sync_embeds_only_new_and_changed_items() {
 #[tokio::test]
 async fn paging_reads_the_whole_library() {
     let dir = tempfile::tempdir().unwrap();
-    let many: Vec<Value> = (0..2500)
-        .map(|i| movie(&format!("m{i}"), &format!("Movie {i}"), "plot"))
-        .collect();
+    let many: Vec<Value> = (0..2500).map(|i| movie(&format!("m{i}"), &format!("Movie {i}"), "plot")).collect();
     let (ix, fake, emb) = index_with(many, dir.path()).await;
     ix.full_sync().await.unwrap();
     assert_eq!(emb.calls.load(Ordering::SeqCst), 2500);
@@ -224,9 +176,7 @@ async fn a_restart_loads_the_saved_index() {
     drop(ix);
     let url = fake_server(fake).await;
     let again = MediaIndex::new(config(dir.path()), jellyfin(&url));
-    let emb = Arc::new(FakeEmbedder {
-        calls: AtomicUsize::new(0),
-    });
+    let emb = Arc::new(FakeEmbedder { calls: AtomicUsize::new(0) });
     again.use_embedders(emb.clone(), emb.clone()).unwrap();
     let saved = Index::load(dir.path(), &again.fingerprint, DIMS).unwrap();
     assert_eq!(saved.len(), 6);
@@ -245,26 +195,11 @@ async fn live_changes_are_applied() {
     let dir = tempfile::tempdir().unwrap();
     let (ix, fake, emb) = index_with(library(), dir.path()).await;
     ix.full_sync().await.unwrap();
-    fake.items
-        .lock()
-        .unwrap()
-        .push(movie("m9", "Coco", "A boy visits the land of the dead."));
-    ix.apply(docs::Changes {
-        changed: vec!["m9".into(), "m1".into()],
-        removed: vec!["m3".into()],
-    })
-    .await
-    .unwrap();
+    fake.items.lock().unwrap().push(movie("m9", "Coco", "A boy visits the land of the dead."));
+    ix.apply(docs::Changes { changed: vec!["m9".into(), "m1".into()], removed: vec!["m3".into()] }).await.unwrap();
     // m9 is new, m1 has the same text as before.
     assert_eq!(emb.calls.load(Ordering::SeqCst), 7);
-    let names: Vec<String> = ix
-        .index
-        .read()
-        .unwrap()
-        .entries()
-        .iter()
-        .map(|e| e.name.clone())
-        .collect();
+    let names: Vec<String> = ix.index.read().unwrap().entries().iter().map(|e| e.name.clone()).collect();
     assert!(names.contains(&"Coco".to_owned()));
     assert!(!names.contains(&"Office Space".to_owned()));
 }
@@ -278,11 +213,7 @@ async fn semantic_search_maps_episodes_to_their_series() {
     let dog = ix.semantic("family adopts big white dog").await.unwrap().unwrap();
     assert_eq!((dog.id.as_str(), dog.kind), ("s1", Kind::Series), "{dog:?}");
 
-    let ep = ix
-        .semantic("the episode where the family adopts a big white dog")
-        .await
-        .unwrap()
-        .unwrap();
+    let ep = ix.semantic("the episode where the family adopts a big white dog").await.unwrap().unwrap();
     assert_eq!((ep.id.as_str(), ep.kind), ("e2", Kind::Episode), "{ep:?}");
     assert_eq!(ep.name, "Spy x Family: The Dog");
 
@@ -294,31 +225,12 @@ async fn semantic_search_maps_episodes_to_their_series() {
 #[test]
 fn the_gate_needs_a_margin() {
     let mut ix = Index::new(2);
-    let e = |id: &str| Entry {
-        id: id.into(),
-        kind: Kind::Movie,
-        name: id.into(),
-        series_id: None,
-        series_name: None,
-        hash: 0,
-    };
-    let hits = |scores: &[f32]| -> Vec<Hit> {
-        scores
-            .iter()
-            .enumerate()
-            .map(|(i, s)| Hit {
-                entry: e(&format!("m{i}")),
-                score: *s,
-            })
-            .collect()
-    };
+    let e = |id: &str| Entry { id: id.into(), kind: Kind::Movie, name: id.into(), series_id: None, series_name: None, hash: 0 };
+    let hits = |scores: &[f32]| -> Vec<Hit> { scores.iter().enumerate().map(|(i, s)| Hit { entry: e(&format!("m{i}")), score: *s }).collect() };
     for i in 0..30 {
         ix.upsert(e(&format!("m{i}")), &[1.0, 0.0]).unwrap();
     }
-    let g = Gate {
-        min_score: 0.6,
-        min_margin: 0.05,
-    };
+    let g = Gate { min_score: 0.6, min_margin: 0.05 };
     // One item stands out.
     let mut s = vec![0.80, 0.70, 0.69, 0.68, 0.67];
     s.extend(std::iter::repeat_n(0.66, 25));
@@ -366,42 +278,27 @@ async fn websocket_changes_reach_the_index() {
                 let auth = auth.clone();
                 tokio::spawn(async move {
                     #[allow(clippy::result_large_err)] // tungstenite fixes the signature
-                    let cb =
-                        |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
-                         resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
-                            *auth.lock().unwrap() = req.headers()["Authorization"].to_str().unwrap().to_owned();
-                            Ok(resp)
-                        };
+                    let cb = |req: &tokio_tungstenite::tungstenite::handshake::server::Request, resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                        *auth.lock().unwrap() = req.headers()["Authorization"].to_str().unwrap().to_owned();
+                        Ok(resp)
+                    };
                     let mut ws = tokio_tungstenite::accept_hdr_async(stream, cb).await.unwrap();
-                    ws.send(Message::text(r#"{"MessageType":"ForceKeepAlive","Data":60}"#))
-                        .await
-                        .unwrap();
-                    ws.send(Message::text(
-                        r#"{"MessageType":"LibraryChanged","Data":{"ItemsAdded":["m9"],"ItemsUpdated":[],"ItemsRemoved":["m3"]}}"#,
-                    ))
-                    .await
-                    .unwrap();
+                    ws.send(Message::text(r#"{"MessageType":"ForceKeepAlive","Data":60}"#)).await.unwrap();
+                    ws.send(Message::text(r#"{"MessageType":"LibraryChanged","Data":{"ItemsAdded":["m9"],"ItemsUpdated":[],"ItemsRemoved":["m3"]}}"#)).await.unwrap();
                     while ws.next().await.is_some() {}
                 });
             } else {
                 let app = Router::new().route("/Items", get(items)).with_state(app_fake.clone());
                 tokio::spawn(async move {
                     let svc = hyper_util::service::TowerToHyperService::new(app);
-                    let _ = hyper::server::conn::http1::Builder::new()
-                        .serve_connection(hyper_util::rt::TokioIo::new(stream), svc)
-                        .await;
+                    let _ = hyper::server::conn::http1::Builder::new().serve_connection(hyper_util::rt::TokioIo::new(stream), svc).await;
                 });
             }
         }
     });
-    fake.items
-        .lock()
-        .unwrap()
-        .push(movie("m9", "Coco", "A boy visits the land of the dead."));
+    fake.items.lock().unwrap().push(movie("m9", "Coco", "A boy visits the land of the dead."));
     let ix = MediaIndex::new(config(dir.path()), jellyfin(&format!("http://{addr}")));
-    let emb = Arc::new(FakeEmbedder {
-        calls: AtomicUsize::new(0),
-    });
+    let emb = Arc::new(FakeEmbedder { calls: AtomicUsize::new(0) });
     ix.use_embedders(emb.clone(), emb.clone()).unwrap();
     ix.quiet_ms.store(50, Ordering::Relaxed);
     let cancel = CancellationToken::new();
@@ -410,18 +307,8 @@ async fn websocket_changes_reach_the_index() {
     // Office Space is still in Jellyfin's list, so only the WebSocket message removes it.
     for _ in 0..100 {
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let names: Vec<String> = ix
-            .index
-            .read()
-            .unwrap()
-            .entries()
-            .iter()
-            .map(|e| e.name.clone())
-            .collect();
-        if ix.state() == State::Ready
-            && names.contains(&"Coco".to_owned())
-            && !names.contains(&"Office Space".to_owned())
-        {
+        let names: Vec<String> = ix.index.read().unwrap().entries().iter().map(|e| e.name.clone()).collect();
+        if ix.state() == State::Ready && names.contains(&"Coco".to_owned()) && !names.contains(&"Office Space".to_owned()) {
             ok = true;
             break;
         }
@@ -438,14 +325,8 @@ async fn full_fake_server(fake: FakeJellyfin, search_hit: Option<Value>) -> Stri
     let lib2 = fake.clone();
     let one = fake.clone();
     let app = Router::new()
-        .route(
-            "/Users",
-            get(|| async { axum::Json(json!([{"Name": "Alex", "Id": "u1"}])) }),
-        )
-        .route(
-            "/System/Info/Public",
-            get(|| async { axum::Json(json!({"Id": "srv1"})) }),
-        )
+        .route("/Users", get(|| async { axum::Json(json!([{"Name": "Alex", "Id": "u1"}])) }))
+        .route("/System/Info/Public", get(|| async { axum::Json(json!({"Id": "srv1"})) }))
         .route(
             "/Items",
             get(move |q: Query<HashMap<String, String>>| {
@@ -453,9 +334,7 @@ async fn full_fake_server(fake: FakeJellyfin, search_hit: Option<Value>) -> Stri
                 let search_hit = search_hit.clone();
                 async move {
                     if q.get("searchTerm").is_some() {
-                        return axum::Json(
-                            json!({"Items": search_hit.into_iter().collect::<Vec<_>>(), "TotalRecordCount": 1}),
-                        );
+                        return axum::Json(json!({"Items": search_hit.into_iter().collect::<Vec<_>>(), "TotalRecordCount": 1}));
                     }
                     items(AxState(lib), q).await
                 }
@@ -467,13 +346,7 @@ async fn full_fake_server(fake: FakeJellyfin, search_hit: Option<Value>) -> Stri
                 let one = one.clone();
                 async move {
                     let items = one.items.lock().unwrap();
-                    axum::Json(
-                        items
-                            .iter()
-                            .find(|i| i["Id"] == id.as_str())
-                            .cloned()
-                            .unwrap_or(json!({})),
-                    )
+                    axum::Json(items.iter().find(|i| i["Id"] == id.as_str()).cloned().unwrap_or(json!({})))
                 }
             }),
         )
@@ -483,14 +356,7 @@ async fn full_fake_server(fake: FakeJellyfin, search_hit: Option<Value>) -> Stri
             get(move |axum::extract::Path(id): axum::extract::Path<String>| {
                 let lib2 = lib2.clone();
                 async move {
-                    let items: Vec<Value> = lib2
-                        .items
-                        .lock()
-                        .unwrap()
-                        .iter()
-                        .filter(|i| i["SeriesId"] == id.as_str())
-                        .cloned()
-                        .collect();
+                    let items: Vec<Value> = lib2.items.lock().unwrap().iter().filter(|i| i["SeriesId"] == id.as_str()).cloned().collect();
                     axum::Json(json!({"Items": items}))
                 }
             }),
@@ -506,20 +372,14 @@ async fn the_search_cascade_uses_each_stage() {
     let dir = tempfile::tempdir().unwrap();
     let fake = FakeJellyfin::default();
     let mut lib = library();
-    lib.push(movie(
-        "m5",
-        "The Lord of the Rings: The Fellowship of the Ring",
-        "Hobbits carry a ring to a volcano.",
-    ));
+    lib.push(movie("m5", "The Lord of the Rings: The Fellowship of the Ring", "Hobbits carry a ring to a volcano."));
     *fake.items.lock().unwrap() = lib;
     // Jellyfin's own search finds a movie that came after the title list was cached.
     let newer = movie("m6", "Coco", "A boy visits the land of the dead.");
     let url = full_fake_server(fake.clone(), Some(newer.clone())).await;
     let jf = jellyfin(&url);
     let ix = MediaIndex::new(config(dir.path()), jf.clone());
-    let emb = Arc::new(FakeEmbedder {
-        calls: AtomicUsize::new(0),
-    });
+    let emb = Arc::new(FakeEmbedder { calls: AtomicUsize::new(0) });
     ix.use_embedders(emb.clone(), emb).unwrap();
     ix.full_sync().await.unwrap();
     jf.attach_media(ix.clone());
@@ -538,14 +398,10 @@ async fn the_search_cascade_uses_each_stage() {
     assert_eq!(p.matched, Match::Fuzzy, "{p:?}");
     assert!(p.title.starts_with("The Lord of the Rings"));
 
-    let p = search("movie about a desert planet with giant sand worms")
-        .await
-        .unwrap();
+    let p = search("movie about a desert planet with giant sand worms").await.unwrap();
     assert_eq!((p.matched, p.title.as_str()), (Match::Semantic, "Dune"), "{p:?}");
 
-    let p = search("the episode where the family adopts a big white dog")
-        .await
-        .unwrap();
+    let p = search("the episode where the family adopts a big white dog").await.unwrap();
     assert_eq!(p.matched, Match::Semantic, "{p:?}");
     assert_eq!((p.title.as_str(), p.item_id.as_str()), ("Spy x Family", "e2"));
 

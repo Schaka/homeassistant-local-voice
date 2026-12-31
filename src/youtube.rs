@@ -103,28 +103,14 @@ fn find_all<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
 fn video_renderer(v: &Value) -> Option<Video> {
     let id = v["videoId"].as_str()?.to_owned();
     let duration_secs = text(&v["lengthText"]).and_then(|s| parse_duration(&s));
-    let live = v["badges"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|b| b["metadataBadgeRenderer"]["style"] == "BADGE_STYLE_TYPE_LIVE_NOW")
-        || v["thumbnailOverlays"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|o| o["thumbnailOverlayTimeStatusRenderer"]["style"] == "LIVE");
-    let url = v["navigationEndpoint"]["commandMetadata"]["webCommandMetadata"]["url"]
-        .as_str()
-        .unwrap_or("");
-    let short = !v["navigationEndpoint"]["reelWatchEndpoint"].is_null()
-        || url.starts_with("/shorts/")
-        || duration_secs.is_some_and(|d| d <= SHORT_SECS);
+    let live = v["badges"].as_array().into_iter().flatten().any(|b| b["metadataBadgeRenderer"]["style"] == "BADGE_STYLE_TYPE_LIVE_NOW")
+        || v["thumbnailOverlays"].as_array().into_iter().flatten().any(|o| o["thumbnailOverlayTimeStatusRenderer"]["style"] == "LIVE");
+    let url = v["navigationEndpoint"]["commandMetadata"]["webCommandMetadata"]["url"].as_str().unwrap_or("");
+    let short = !v["navigationEndpoint"]["reelWatchEndpoint"].is_null() || url.starts_with("/shorts/") || duration_secs.is_some_and(|d| d <= SHORT_SECS);
     Some(Video {
         id,
         title: text(&v["title"]).unwrap_or_default(),
-        channel: text(&v["ownerText"])
-            .or_else(|| text(&v["longBylineText"]))
-            .unwrap_or_default(),
+        channel: text(&v["ownerText"]).or_else(|| text(&v["longBylineText"])).unwrap_or_default(),
         duration_secs,
         live,
         upcoming: !v["upcomingEventData"].is_null(),
@@ -141,25 +127,13 @@ fn lockup(v: &Value) -> Option<Video> {
     let meta = &v["metadata"]["lockupMetadataViewModel"];
     let mut badges = Vec::new();
     find_all(&v["contentImage"], "thumbnailBadgeViewModel", &mut badges);
-    let badge_texts: Vec<String> = badges
-        .iter()
-        .filter_map(|b| b["text"].as_str().map(str::to_uppercase))
-        .collect();
+    let badge_texts: Vec<String> = badges.iter().filter_map(|b| b["text"].as_str().map(str::to_uppercase)).collect();
     let mut parts = Vec::new();
     find_all(&meta["metadata"], "metadataParts", &mut parts);
-    let part_texts: Vec<String> = parts
-        .iter()
-        .filter_map(|p| p.as_array())
-        .flatten()
-        .filter_map(|p| p["text"]["content"].as_str().map(str::to_owned))
-        .collect();
+    let part_texts: Vec<String> = parts.iter().filter_map(|p| p.as_array()).flatten().filter_map(|p| p["text"]["content"].as_str().map(str::to_owned)).collect();
     let duration_secs = badge_texts.iter().find_map(|t| parse_duration(t));
-    let upcoming = badge_texts
-        .iter()
-        .any(|t| t.contains("UPCOMING") || t.contains("PREMIERE"))
-        || part_texts
-            .iter()
-            .any(|t| t.starts_with("Premieres") || t.starts_with("Scheduled"));
+    let upcoming =
+        badge_texts.iter().any(|t| t.contains("UPCOMING") || t.contains("PREMIERE")) || part_texts.iter().any(|t| t.starts_with("Premieres") || t.starts_with("Scheduled"));
     Some(Video {
         id,
         title: text(&meta["title"]).unwrap_or_default(),
@@ -175,28 +149,18 @@ fn channel_renderer(v: &Value) -> Option<Channel> {
     Some(Channel {
         id: v["channelId"].as_str()?.to_owned(),
         title: text(&v["title"]).unwrap_or_default(),
-        handle: v["navigationEndpoint"]["browseEndpoint"]["canonicalBaseUrl"]
-            .as_str()
-            .unwrap_or("")
-            .trim_start_matches('/')
-            .to_owned(),
+        handle: v["navigationEndpoint"]["browseEndpoint"]["canonicalBaseUrl"].as_str().unwrap_or("").trim_start_matches('/').to_owned(),
     })
 }
 
 fn section_items(sections: &Value) -> impl Iterator<Item = &Value> {
-    sections
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| s["itemSectionRenderer"]["contents"].as_array())
-        .flatten()
+    sections.as_array().into_iter().flatten().filter_map(|s| s["itemSectionRenderer"]["contents"].as_array()).flatten()
 }
 
 /// Channels and videos of a search answer, in YouTube's order. Shelves (Shorts,
 /// "people also watched") are skipped.
 pub fn parse_search(answer: &Value) -> Vec<Item> {
-    let sections =
-        &answer["contents"]["twoColumnSearchResultsRenderer"]["primaryContents"]["sectionListRenderer"]["contents"];
+    let sections = &answer["contents"]["twoColumnSearchResultsRenderer"]["primaryContents"]["sectionListRenderer"]["contents"];
     section_items(sections)
         .filter_map(|item| {
             if let Some(v) = item.get("videoRenderer") {
@@ -215,11 +179,7 @@ pub fn parse_search(answer: &Value) -> Vec<Item> {
 /// Videos of an uploads playlist (browse `VLUULF...`), newest first.
 pub fn parse_uploads(answer: &Value) -> Vec<Video> {
     let mut out = Vec::new();
-    for tab in answer["contents"]["twoColumnBrowseResultsRenderer"]["tabs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
+    for tab in answer["contents"]["twoColumnBrowseResultsRenderer"]["tabs"].as_array().into_iter().flatten() {
         let sections = &tab["tabRenderer"]["content"]["sectionListRenderer"]["contents"];
         for item in section_items(sections) {
             if let Some(l) = item.get("lockupViewModel") {
@@ -252,9 +212,7 @@ fn name_matches(query: &str, name: &str) -> bool {
         return true;
     }
     // An abbreviation of the name: same first letter, letters in order, long enough.
-    query.chars().next() == name.chars().next()
-        && is_subsequence(query, name)
-        && query.len() as f64 / name.len() as f64 >= ABBREVIATION_SHARE
+    query.chars().next() == name.chars().next() && is_subsequence(query, name) && query.len() as f64 / name.len() as f64 >= ABBREVIATION_SHARE
 }
 
 /// The search words and whether the query asks for a genre or mood.
@@ -266,9 +224,7 @@ pub fn analyze(query: &str) -> (String, bool) {
             return (q[prefix.len()..].trim().to_owned(), true);
         }
     }
-    let genre = [" music", " mix", " radio", " playlist", " beats"]
-        .iter()
-        .any(|s| lower.ends_with(s));
+    let genre = [" music", " mix", " radio", " playlist", " beats"].iter().any(|s| lower.ends_with(s));
     (q.to_owned(), genre)
 }
 
@@ -283,9 +239,7 @@ pub fn matching_channel<'a>(query: &str, items: &'a [Item]) -> Option<&'a Channe
     items.iter().find_map(|item| match item {
         Item::Channel(c) => {
             let names = [crate::text::squashed(&c.title), crate::text::squashed(&c.handle)];
-            let hit = names
-                .iter()
-                .any(|n| name_matches(&q, n) || name_matches(&q_without_the, n));
+            let hit = names.iter().any(|n| name_matches(&q, n) || name_matches(&q_without_the, n));
             hit.then_some(c)
         }
         Item::Video(_) => None,
@@ -307,9 +261,7 @@ pub fn pick_from_search(items: &[Item], genre: bool) -> Option<(Kind, &Video)> {
     if genre && let Some(v) = videos().find(|v| v.live || v.duration_secs.is_some_and(|d| d >= LONG_MIX_SECS)) {
         return Some((if v.live { Kind::Live } else { Kind::Mix }, v));
     }
-    videos()
-        .next()
-        .map(|v| (if v.live { Kind::Live } else { Kind::Video }, v))
+    videos().next().map(|v| (if v.live { Kind::Live } else { Kind::Video }, v))
 }
 
 pub struct YouTube {
@@ -319,10 +271,7 @@ pub struct YouTube {
 
 impl YouTube {
     pub fn new(cfg: YoutubeConfig) -> Result<Self> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .user_agent("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")
-            .build()?;
+        let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).user_agent("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0").build()?;
         Ok(Self { client, cfg })
     }
 
@@ -340,9 +289,7 @@ impl YouTube {
         }
         let resp = self
             .client
-            .post(format!(
-                "https://www.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false"
-            ))
+            .post(format!("https://www.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false"))
             .header("X-YouTube-Client-Name", "1")
             .header("X-YouTube-Client-Version", &self.cfg.client_version)
             .json(&payload)
@@ -352,9 +299,7 @@ impl YouTube {
         if !status.is_success() {
             bail!("YouTube {endpoint}: HTTP {status}");
         }
-        resp.json()
-            .await
-            .with_context(|| format!("YouTube {endpoint}: bad JSON"))
+        resp.json().await.with_context(|| format!("YouTube {endpoint}: bad JSON"))
     }
 
     pub async fn search(&self, query: &str) -> Result<Option<Pick>> {
@@ -430,22 +375,14 @@ mod tests {
 
     #[test]
     fn spoken_numbers_and_abbreviations_match_a_channel() {
-        let items = vec![Item::Channel(Channel {
-            id: "UC4w1YQAJMWOz4qtxinq55LQ".into(),
-            title: "Level1Techs".into(),
-            handle: "@Level1Techs".into(),
-        })];
+        let items = vec![Item::Channel(Channel { id: "UC4w1YQAJMWOz4qtxinq55LQ".into(), title: "Level1Techs".into(), handle: "@Level1Techs".into() })];
         for q in ["level one techs", "Level 1 Techs", "lvl1techs", "level1techs"] {
             assert!(matching_channel(q, &items).is_some(), "{q}");
         }
         for q in ["techs", "level", "linus tech tips"] {
             assert!(matching_channel(q, &items).is_none(), "{q}");
         }
-        let jazz = vec![Item::Channel(Channel {
-            id: "UCx".into(),
-            title: "Jazz Vibes".into(),
-            handle: "@jazzvibes".into(),
-        })];
+        let jazz = vec![Item::Channel(Channel { id: "UCx".into(), title: "Jazz Vibes".into(), handle: "@jazzvibes".into() })];
         assert!(matching_channel("jazz", &jazz).is_none());
     }
 

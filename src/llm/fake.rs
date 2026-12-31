@@ -154,10 +154,7 @@ impl Fake {
 
     /// The requests whose target starts with `prefix`.
     pub fn seen_with(&self, prefix: &str) -> Vec<Seen> {
-        self.seen()
-            .into_iter()
-            .filter(|s| s.target.starts_with(prefix))
-            .collect()
+        self.seen().into_iter().filter(|s| s.target.starts_with(prefix)).collect()
     }
 
     pub fn streams_started(&self) -> usize {
@@ -183,22 +180,12 @@ impl Fake {
 
     async fn handle(&self, req: Request<Body>) -> Response {
         let (parts, body) = req.into_parts();
-        let body = axum::body::to_bytes(body, usize::MAX)
-            .await
-            .unwrap_or_default()
-            .to_vec();
-        let target = parts
-            .uri
-            .path_and_query()
-            .map_or_else(|| parts.uri.path().to_owned(), ToString::to_string);
+        let body = axum::body::to_bytes(body, usize::MAX).await.unwrap_or_default().to_vec();
+        let target = parts.uri.path_and_query().map_or_else(|| parts.uri.path().to_owned(), ToString::to_string);
         self.0.seen.lock().unwrap().push(Seen {
             method: parts.method.to_string(),
             target,
-            headers: parts
-                .headers
-                .iter()
-                .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned()))
-                .collect(),
+            headers: parts.headers.iter().map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned())).collect(),
             body: body.clone(),
         });
         let path = parts.uri.path().to_owned();
@@ -210,10 +197,7 @@ impl Fake {
             ("POST", "/v1/chat/completions") => self.chat(&body),
             ("POST", "/echo") => json(200, &format!("{{\"bytes\":{}}}", body.len())),
             ("POST", p) if p.starts_with("/slots/") => self.slot_action(&query, &body),
-            _ => json(
-                404,
-                r#"{"error":{"message":"not found","type":"not_found_error","code":404}}"#,
-            ),
+            _ => json(404, r#"{"error":{"message":"not found","type":"not_found_error","code":404}}"#),
         }
     }
 
@@ -221,10 +205,7 @@ impl Fake {
         let mode = *self.0.health.lock().unwrap();
         match mode {
             HealthMode::Ok => json(200, r#"{"status":"ok"}"#),
-            HealthMode::Loading => json(
-                503,
-                r#"{"error":{"message":"Loading model","type":"unavailable_error","code":503}}"#,
-            ),
+            HealthMode::Loading => json(503, r#"{"error":{"message":"Loading model","type":"unavailable_error","code":503}}"#),
             HealthMode::Hang => {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 json(200, r#"{"status":"ok"}"#)
@@ -235,15 +216,9 @@ impl Fake {
     fn chat(&self, body: &[u8]) -> Response {
         let status = *self.0.chat_status.lock().unwrap();
         if status != 200 {
-            return json(
-                status,
-                r#"{"error":{"message":"fake failure","type":"server_error","code":500}}"#,
-            );
+            return json(status, r#"{"error":{"message":"fake failure","type":"server_error","code":500}}"#);
         }
-        let streaming = serde_json::from_slice::<Value>(body)
-            .ok()
-            .and_then(|v| v["stream"].as_bool())
-            .unwrap_or(false);
+        let streaming = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["stream"].as_bool()).unwrap_or(false);
         if !streaming {
             let script = self.0.chat_script.lock().unwrap().clone();
             if script.is_empty() {
@@ -260,17 +235,10 @@ impl Fake {
             let i = self.0.chat_calls.fetch_add(1, Ordering::SeqCst);
             script[i.min(script.len() - 1)].clone()
         };
-        let events: Vec<String> = recording
-            .lines()
-            .filter(|l| l.starts_with("data: "))
-            .map(|l| format!("{l}\n\n"))
-            .collect();
+        let events: Vec<String> = recording.lines().filter(|l| l.starts_with("data: ")).map(|l| format!("{l}\n\n")).collect();
         let gap = *self.0.stream_gap.lock().unwrap();
         self.0.streams_started.fetch_add(1, Ordering::SeqCst);
-        let guard = StreamGuard {
-            inner: self.0.clone(),
-            finished: std::cell::Cell::new(false),
-        };
+        let guard = StreamGuard { inner: self.0.clone(), finished: std::cell::Cell::new(false) };
         let stream = futures_util::stream::unfold((0usize, events, guard, gap), |(i, events, guard, gap)| async move {
             if i >= events.len() {
                 guard.finished.set(true);
@@ -282,19 +250,12 @@ impl Fake {
             let chunk = Ok::<_, std::convert::Infallible>(bytes::Bytes::from(events[i].clone()));
             Some((chunk, (i + 1, events, guard, gap)))
         });
-        Response::builder()
-            .status(200)
-            .header(header::CONTENT_TYPE, "text/event-stream")
-            .body(Body::from_stream(stream))
-            .unwrap()
+        Response::builder().status(200).header(header::CONTENT_TYPE, "text/event-stream").body(Body::from_stream(stream)).unwrap()
     }
 
     /// `POST /slots/{id}?action=save|restore` with `{"filename": ...}`.
     fn slot_action(&self, query: &str, body: &[u8]) -> Response {
-        let filename = serde_json::from_slice::<Value>(body)
-            .ok()
-            .and_then(|v| v["filename"].as_str().map(str::to_owned))
-            .unwrap_or_default();
+        let filename = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["filename"].as_str().map(str::to_owned)).unwrap_or_default();
         let dir = self.0.save_dir.lock().unwrap().clone();
         if query.contains("action=save") {
             if let Some(dir) = dir {
@@ -310,36 +271,19 @@ impl Fake {
             if status == 200 {
                 json(200, LLAMACPP_SLOT_RESTORE)
             } else if status == 0 {
-                let broken = futures_util::stream::once(async {
-                    Err::<bytes::Bytes, _>(std::io::Error::other("engine stopped"))
-                });
-                Response::builder()
-                    .status(200)
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from_stream(broken))
-                    .unwrap()
+                let broken = futures_util::stream::once(async { Err::<bytes::Bytes, _>(std::io::Error::other("engine stopped")) });
+                Response::builder().status(200).header(header::CONTENT_TYPE, "application/json").body(Body::from_stream(broken)).unwrap()
             } else {
-                json(
-                    status,
-                    r#"{"error":{"message":"Unable to restore slot","type":"invalid_request_error","code":400}}"#,
-                )
+                json(status, r#"{"error":{"message":"Unable to restore slot","type":"invalid_request_error","code":400}}"#)
             }
         } else {
-            json(
-                400,
-                r#"{"error":{"message":"unknown action","type":"invalid_request_error","code":400}}"#,
-            )
+            json(400, r#"{"error":{"message":"unknown action","type":"invalid_request_error","code":400}}"#)
         }
     }
 }
 
 fn json(status: u16, body: &str) -> Response {
-    (
-        StatusCode::from_u16(status).unwrap(),
-        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-        body.to_owned(),
-    )
-        .into_response()
+    (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json; charset=utf-8")], body.to_owned()).into_response()
 }
 
 /// A port on which nothing listens.

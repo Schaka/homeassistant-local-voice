@@ -38,30 +38,8 @@ pub(crate) fn preset(cfg: &LlmConfig) -> Vec<String> {
         (Family::Minicpm5, false) => &["--temp", "0.7", "--top-p", "0.95", "--min-p", "0"],
         // LFM3 card, "general (chat, tool use, agents)".
         (Family::Lfm3, _) => &["--temp", "0.1", "--top-k", "50", "--repeat-penalty", "1.1"],
-        (Family::Qwen35, true) => &[
-            "--temp",
-            "1.0",
-            "--top-p",
-            "0.95",
-            "--top-k",
-            "20",
-            "--min-p",
-            "0",
-            "--presence-penalty",
-            "1.5",
-        ],
-        (Family::Qwen35, false) => &[
-            "--temp",
-            "0.7",
-            "--top-p",
-            "0.8",
-            "--top-k",
-            "20",
-            "--min-p",
-            "0",
-            "--presence-penalty",
-            "1.5",
-        ],
+        (Family::Qwen35, true) => &["--temp", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0", "--presence-penalty", "1.5"],
+        (Family::Qwen35, false) => &["--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--min-p", "0", "--presence-penalty", "1.5"],
         (Family::Ling3, _) => &["--temp", "1.0", "--top-p", "0.95", "--top-k", "20"],
         // Granite 4.0 H decodes greedily in IBM's examples.
         (Family::Granite4, _) => &["--temp", "0.0"],
@@ -76,16 +54,7 @@ pub(crate) fn ctx_args(cfg: &LlmConfig) -> Vec<String> {
         (Ctx::K64, _) => &["-c", "65536"],
         (Ctx::K128, _) => &["-c", "131072"],
         // Ling 3.0 needs YaRN rope scaling (factor 2 over its 128k base).
-        (Ctx::K256, Family::Ling3) => &[
-            "-c",
-            "262144",
-            "--rope-scaling",
-            "yarn",
-            "--rope-scale",
-            "2",
-            "--yarn-orig-ctx",
-            "131072",
-        ],
+        (Ctx::K256, Family::Ling3) => &["-c", "262144", "--rope-scaling", "yarn", "--rope-scale", "2", "--yarn-orig-ctx", "131072"],
         // Config::from_env allows 256k only for ling3 and lfm3.
         (Ctx::K256, _) => &["-c", "262144"],
     };
@@ -96,11 +65,7 @@ pub(crate) fn ctx_args(cfg: &LlmConfig) -> Vec<String> {
 pub fn cache_key(repo: &str) -> String {
     let want = repo.to_lowercase();
     let last = want.rsplit('/').next().unwrap_or(&want);
-    if last.contains(':') {
-        want
-    } else {
-        format!("{want}:q4_k_m")
-    }
+    if last.contains(':') { want } else { format!("{want}:q4_k_m") }
 }
 
 /// Parses the output of `llama-server --cache-list` (lines like `  1. org/repo:q4_k_m`).
@@ -110,20 +75,12 @@ pub fn cache_list_contains(output: &str, key: &str) -> bool {
         let Some((num, rest)) = line.split_once(". ") else {
             return false;
         };
-        num.chars().all(|c| c.is_ascii_digit())
-            && !num.is_empty()
-            && rest.split_whitespace().next().map(str::to_lowercase).as_deref() == Some(key)
+        num.chars().all(|c| c.is_ascii_digit()) && !num.is_empty() && rest.split_whitespace().next().map(str::to_lowercase).as_deref() == Some(key)
     })
 }
 
 async fn is_cached(cfg: &LlmConfig, repo: &str) -> bool {
-    let out = tokio::process::Command::new(&cfg.server_bin)
-        .arg("--cache-list")
-        .env("LLAMA_CACHE", &cfg.hf_cache_dir)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .await;
+    let out = tokio::process::Command::new(&cfg.server_bin).arg("--cache-list").env("LLAMA_CACHE", &cfg.hf_cache_dir).stdin(Stdio::null()).stderr(Stdio::null()).output().await;
     match out {
         Ok(out) => cache_list_contains(&String::from_utf8_lossy(&out.stdout), &cache_key(repo)),
         Err(err) => {
@@ -140,9 +97,7 @@ pub fn cached_gguf(cache_dir: &Path, repo: &str) -> Option<PathBuf> {
         Some((n, t)) => (n, t.to_lowercase()),
         None => (repo, "q4_k_m".to_owned()),
     };
-    let folder = cache_dir
-        .join(format!("models--{}", name.replace('/', "--")))
-        .join("snapshots");
+    let folder = cache_dir.join(format!("models--{}", name.replace('/', "--"))).join("snapshots");
     let mut found = Vec::new();
     for snapshot in std::fs::read_dir(folder).ok()?.flatten() {
         for file in std::fs::read_dir(snapshot.path()).ok()?.flatten() {
@@ -164,10 +119,7 @@ fn patched_template(cfg: &LlmConfig, model: &Path) -> Option<PathBuf> {
     let original = match crate::gguf::metadata_string(model, "tokenizer.chat_template") {
         Ok(Some(t)) => t,
         Ok(None) => {
-            tracing::warn!(
-                "{} has no chat template, llama-server uses its default",
-                model.display()
-            );
+            tracing::warn!("{} has no chat template, llama-server uses its default", model.display());
             return None;
         }
         Err(err) => {
@@ -236,10 +188,7 @@ pub fn slots_usable(cfg: &LlmConfig) -> bool {
     cfg.slot_cache && {
         let ok = writable_dir(&cfg.slot_dir);
         if !ok {
-            tracing::warn!(
-                "{} is not writable, the prompt cache is not kept across restarts",
-                cfg.slot_dir.display()
-            );
+            tracing::warn!("{} is not writable, the prompt cache is not kept across restarts", cfg.slot_dir.display());
         }
         ok
     }
@@ -289,12 +238,7 @@ fn health(cfg: &LlmConfig, timeout: Duration) -> Health {
 }
 
 /// The spec of llama.cpp's llama-server.
-pub async fn llamacpp_spec(
-    cfg: &LlmConfig,
-    slot_cache: bool,
-    starts: Arc<AtomicU64>,
-    restart_when_healthy: bool,
-) -> ChildSpec {
+pub async fn llamacpp_spec(cfg: &LlmConfig, slot_cache: bool, starts: Arc<AtomicU64>, restart_when_healthy: bool) -> ChildSpec {
     let mut env = Vec::new();
     let mut offline = false;
     if let LlmSource::HfRepo(repo) = &cfg.source {
@@ -349,12 +293,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn cfg(family: Family, source: LlmSource) -> LlmConfig {
-        LlmConfig {
-            family,
-            source,
-            extra_args: vec!["--n-cpu-moe".into(), "8".into()],
-            ..LlmConfig::for_test()
-        }
+        LlmConfig { family, source, extra_args: vec!["--n-cpu-moe".into(), "8".into()], ..LlmConfig::for_test() }
     }
 
     fn args(c: &LlmConfig) -> String {
@@ -363,10 +302,7 @@ mod tests {
 
     #[test]
     fn ling3_from_hf_args() {
-        let c = cfg(
-            Family::Ling3,
-            LlmSource::HfRepo("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M".into()),
-        );
+        let c = cfg(Family::Ling3, LlmSource::HfRepo("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M".into()));
         let args = server_args(&c, true, true, Some(Path::new("/tmp/chat-template-x.jinja"))).join(" ");
         assert_eq!(
             args,
@@ -394,11 +330,7 @@ mod tests {
     fn ling3_256k_uses_yarn() {
         let mut c = cfg(Family::Ling3, LlmSource::File("/m.gguf".into()));
         c.ctx = Ctx::K256;
-        assert!(
-            server_args(&c, false, false, None)
-                .join(" ")
-                .contains("-c 262144 --rope-scaling yarn --rope-scale 2 --yarn-orig-ctx 131072")
-        );
+        assert!(server_args(&c, false, false, None).join(" ").contains("-c 262144 --rope-scaling yarn --rope-scale 2 --yarn-orig-ctx 131072"));
     }
 
     /// The command line of every family with the settings of its model card.
@@ -408,30 +340,10 @@ mod tests {
         let base = "-m /models/llm/Ling-3.0-tiny-Q4_K_M.gguf --alias Ling-3.0-tiny-Q4_K_M --host 127.0.0.1 \
                     --port 8081 --no-ui --device none -ngl auto -c 65536 --jinja";
         let rows: [(Family, bool, &str, &str); 7] = [
-            (
-                Family::Ling3,
-                true,
-                "128",
-                "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 1.0 --top-p 0.95 --top-k 20",
-            ),
-            (
-                Family::Minicpm5,
-                true,
-                "128",
-                "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 0.9 --top-p 0.95 --min-p 0",
-            ),
-            (
-                Family::Minicpm5,
-                false,
-                "256",
-                "--reasoning off --n-predict 1024 --temp 0.7 --top-p 0.95 --min-p 0",
-            ),
-            (
-                Family::Lfm3,
-                true,
-                "128",
-                "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 0.1 --top-k 50 --repeat-penalty 1.1",
-            ),
+            (Family::Ling3, true, "128", "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 1.0 --top-p 0.95 --top-k 20"),
+            (Family::Minicpm5, true, "128", "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 0.9 --top-p 0.95 --min-p 0"),
+            (Family::Minicpm5, false, "256", "--reasoning off --n-predict 1024 --temp 0.7 --top-p 0.95 --min-p 0"),
+            (Family::Lfm3, true, "128", "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 0.1 --top-k 50 --repeat-penalty 1.1"),
             (
                 Family::Qwen35,
                 true,
@@ -446,20 +358,10 @@ mod tests {
                 "--reasoning off --n-predict 1024 --temp 0.7 --top-p 0.8 --top-k 20 --min-p 0 \
                  --presence-penalty 1.5",
             ),
-            (
-                Family::Granite4,
-                false,
-                "512",
-                "--reasoning off --n-predict 1024 --temp 0.0",
-            ),
+            (Family::Granite4, false, "512", "--reasoning off --n-predict 1024 --temp 0.0"),
         ];
         for (family, reasoning, budget, tail) in rows {
-            let c = LlmConfig {
-                family,
-                reasoning,
-                reasoning_budget: budget.into(),
-                ..LlmConfig::for_test()
-            };
+            let c = LlmConfig { family, reasoning, reasoning_budget: budget.into(), ..LlmConfig::for_test() };
             assert_eq!(args(&c), format!("{base} {tail}"), "{family:?} reasoning={reasoning}");
         }
     }
@@ -467,11 +369,7 @@ mod tests {
     #[test]
     fn context_sizes() {
         let ctx = |family, ctx| {
-            let c = LlmConfig {
-                family,
-                ctx,
-                ..LlmConfig::for_test()
-            };
+            let c = LlmConfig { family, ctx, ..LlmConfig::for_test() };
             args(&c)
         };
         assert!(ctx(Family::Lfm3, Ctx::K16).contains(" -c 16384 "));
@@ -485,12 +383,7 @@ mod tests {
 
     #[test]
     fn the_device_and_the_gpu_layers_are_passed() {
-        let c = LlmConfig {
-            device: "Vulkan0".into(),
-            gpu_layers: "99".into(),
-            extra_args: vec!["-fa".into(), "off".into()],
-            ..LlmConfig::for_test()
-        };
+        let c = LlmConfig { device: "Vulkan0".into(), gpu_layers: "99".into(), extra_args: vec!["-fa".into(), "off".into()], ..LlmConfig::for_test() };
         let a = args(&c);
         assert!(a.contains("--device Vulkan0 -ngl 99 "), "{a}");
         assert!(a.ends_with(" -fa off"), "extra arguments come last: {a}");
@@ -498,19 +391,13 @@ mod tests {
 
     #[test]
     fn a_zero_max_tokens_removes_the_limit() {
-        let c = LlmConfig {
-            max_tokens: 0,
-            ..LlmConfig::for_test()
-        };
+        let c = LlmConfig { max_tokens: 0, ..LlmConfig::for_test() };
         assert!(!args(&c).contains("--n-predict"));
     }
 
     #[test]
     fn extra_arguments_come_after_everything_else() {
-        let c = LlmConfig {
-            extra_args: vec!["--temp".into(), "0.2".into()],
-            ..LlmConfig::for_test()
-        };
+        let c = LlmConfig { extra_args: vec!["--temp".into(), "0.2".into()], ..LlmConfig::for_test() };
         let a = server_args(&c, true, false, Some(Path::new("/t.jinja"))).join(" ");
         assert!(a.ends_with("--chat-template-file /t.jinja --temp 0.2"), "{a}");
     }
@@ -518,46 +405,26 @@ mod tests {
     /// Properties that hold for every combination of settings.
     #[test]
     fn invariants_over_all_settings() {
-        let families = [
-            Family::Ling3,
-            Family::Minicpm5,
-            Family::Lfm3,
-            Family::Qwen35,
-            Family::Granite4,
-        ];
+        let families = [Family::Ling3, Family::Minicpm5, Family::Lfm3, Family::Qwen35, Family::Granite4];
         let ctxs = [Ctx::K16, Ctx::K32, Ctx::K64, Ctx::K128, Ctx::K256];
-        let sources = [
-            LlmSource::File("/models/llm/x.gguf".into()),
-            LlmSource::HfRepo("org/Model-GGUF:Q4_K_M".into()),
-        ];
+        let sources = [LlmSource::File("/models/llm/x.gguf".into()), LlmSource::HfRepo("org/Model-GGUF:Q4_K_M".into())];
         let mut n = 0;
         for family in families {
             for reasoning in [true, false] {
                 for ctx in ctxs {
                     for source in &sources {
                         for (slots, offline, template) in [(false, false, false), (true, true, true)] {
-                            let c = LlmConfig {
-                                family,
-                                reasoning,
-                                ctx,
-                                source: source.clone(),
-                                extra_args: vec![],
-                                ..LlmConfig::for_test()
-                            };
+                            let c = LlmConfig { family, reasoning, ctx, source: source.clone(), extra_args: vec![], ..LlmConfig::for_test() };
                             let tmpl = template.then(|| Path::new("/t.jinja"));
                             let v = server_args(&c, slots, offline, tmpl);
                             let a = v.join(" ");
                             let has = |s: &str| v.iter().any(|x| x == s);
-                            let ctx_ =
-                                format!("{family:?} {reasoning} {ctx:?} {source:?} {slots} {offline} {template}");
+                            let ctx_ = format!("{family:?} {reasoning} {ctx:?} {source:?} {slots} {offline} {template}");
                             assert!(has("--jinja"), "{ctx_}");
                             assert!(has("--no-ui"), "{ctx_}");
                             assert!(a.contains("--host 127.0.0.1 --port 8081"), "{ctx_}: only loopback");
                             assert_eq!(has("--reasoning-budget"), reasoning, "{ctx_}");
-                            assert!(
-                                a.contains(if reasoning { "--reasoning on" } else { "--reasoning off" }),
-                                "{ctx_}"
-                            );
+                            assert!(a.contains(if reasoning { "--reasoning on" } else { "--reasoning off" }), "{ctx_}");
                             assert_eq!(has("--slot-save-path"), slots, "{ctx_}");
                             assert_eq!(has("--chat-template-file"), template, "{ctx_}");
                             match source {
@@ -570,8 +437,7 @@ mod tests {
                                     assert_eq!(has("--offline"), offline, "{ctx_}");
                                 }
                             }
-                            let size = ["16384", "32768", "65536", "131072", "262144"]
-                                [ctxs.iter().position(|x| *x == ctx).unwrap()];
+                            let size = ["16384", "32768", "65536", "131072", "262144"][ctxs.iter().position(|x| *x == ctx).unwrap()];
                             assert!(a.contains(&format!(" -c {size} ")), "{ctx_}");
                             n += 1;
                         }
@@ -588,10 +454,7 @@ mod tests {
     /// The options in an argument list: the words that start with `-` and are
     /// no negative numbers.
     fn options(args: &[String]) -> std::collections::BTreeSet<String> {
-        args.iter()
-            .filter(|a| a.starts_with('-') && a.parse::<i64>().is_err())
-            .cloned()
-            .collect()
+        args.iter().filter(|a| a.starts_with('-') && a.parse::<i64>().is_err()).cloned().collect()
     }
 
     /// Every option that the server passes must be in the `--help` of the engine
@@ -602,41 +465,16 @@ mod tests {
     fn every_option_is_known_to_the_engine_that_gets_it() {
         let known = |list: &'static str| -> std::collections::BTreeSet<&'static str> { list.lines().collect() };
         let (llamacpp, ik) = (known(LLAMACPP_FLAGS), known(IK_FLAGS));
-        assert!(
-            llamacpp.len() > 100 && ik.len() > 100,
-            "the recordings hold the options"
-        );
+        assert!(llamacpp.len() > 100 && ik.len() > 100, "the recordings hold the options");
         let mut used_llamacpp = std::collections::BTreeSet::new();
         let mut used_ik = std::collections::BTreeSet::new();
-        for family in [
-            Family::Ling3,
-            Family::Minicpm5,
-            Family::Lfm3,
-            Family::Qwen35,
-            Family::Granite4,
-        ] {
+        for family in [Family::Ling3, Family::Minicpm5, Family::Lfm3, Family::Qwen35, Family::Granite4] {
             for reasoning in [true, false] {
                 for ctx in [Ctx::K16, Ctx::K32, Ctx::K64, Ctx::K128, Ctx::K256] {
-                    for source in [
-                        LlmSource::File("/m.gguf".into()),
-                        LlmSource::HfRepo("org/Model-GGUF:Q4_K_M".into()),
-                    ] {
-                        let c = LlmConfig {
-                            family,
-                            reasoning,
-                            ctx,
-                            source,
-                            extra_args: vec![],
-                            ..LlmConfig::for_test()
-                        };
+                    for source in [LlmSource::File("/m.gguf".into()), LlmSource::HfRepo("org/Model-GGUF:Q4_K_M".into())] {
+                        let c = LlmConfig { family, reasoning, ctx, source, extra_args: vec![], ..LlmConfig::for_test() };
                         used_llamacpp.extend(options(&server_args(&c, true, true, Some(Path::new("/t.jinja")))));
-                        used_ik.extend(options(&ik::ik_args(
-                            &c,
-                            Path::new("/m.gguf"),
-                            true,
-                            Some(Path::new("/t.jinja")),
-                            4,
-                        )));
+                        used_ik.extend(options(&ik::ik_args(&c, Path::new("/m.gguf"), true, Some(Path::new("/t.jinja")), 4)));
                     }
                 }
             }
@@ -653,11 +491,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let snap = dir.path().join("models--inclusionAI--Ling-3.0-tiny-GGUF/snapshots/abc");
         std::fs::create_dir_all(&snap).unwrap();
-        for f in [
-            "Ling-3.0-tiny-Q4_K_M.gguf",
-            "Ling-3.0-tiny-Q8_0.gguf",
-            "mmproj-Q4_K_M.gguf",
-        ] {
+        for f in ["Ling-3.0-tiny-Q4_K_M.gguf", "Ling-3.0-tiny-Q8_0.gguf", "mmproj-Q4_K_M.gguf"] {
             std::fs::write(snap.join(f), b"").unwrap();
         }
         let found = cached_gguf(dir.path(), "inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M").unwrap();
@@ -671,21 +505,12 @@ mod tests {
 
     #[test]
     fn cache_list_parsing() {
-        assert_eq!(
-            cache_key("inclusionAI/Ling-3.0-tiny-GGUF"),
-            "inclusionai/ling-3.0-tiny-gguf:q4_k_m"
-        );
+        assert_eq!(cache_key("inclusionAI/Ling-3.0-tiny-GGUF"), "inclusionai/ling-3.0-tiny-gguf:q4_k_m");
         let out = "cached models:\n   1. inclusionai/ling-3.0-tiny-gguf:q4_k_m  (4.1 GB)\n   2. other/x:q8_0\n";
-        assert!(cache_list_contains(
-            out,
-            &cache_key("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M")
-        ));
+        assert!(cache_list_contains(out, &cache_key("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M")));
         assert!(!cache_list_contains(out, "other/x:q4_k_m"));
         assert!(!cache_list_contains("", "other/x:q4_k_m"));
-        assert!(!cache_list_contains(
-            "1 inclusionai/ling-3.0-tiny-gguf:q4_k_m",
-            "inclusionai/ling-3.0-tiny-gguf:q4_k_m"
-        ));
+        assert!(!cache_list_contains("1 inclusionai/ling-3.0-tiny-gguf:q4_k_m", "inclusionai/ling-3.0-tiny-gguf:q4_k_m"));
     }
 
     // ---- child_spec: what the hub starts and how it prepares it ----
@@ -696,11 +521,7 @@ mod tests {
     /// A stand-in for llama-server that only knows `--cache-list`.
     fn server_script(dir: &Path, name: &str, cache_list: &str) -> PathBuf {
         let path = dir.join(name);
-        std::fs::write(
-            &path,
-            format!("#!/bin/sh\nif [ \"$1\" = \"--cache-list\" ]; then printf '%s' '{cache_list}'; fi\n"),
-        )
-        .unwrap();
+        std::fs::write(&path, format!("#!/bin/sh\nif [ \"$1\" = \"--cache-list\" ]; then printf '%s' '{cache_list}'; fi\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         // Another test thread can fork while this file is open for writing.
         // The kernel then refuses to run it (ETXTBSY) until that child execs.
@@ -735,19 +556,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let model = dir.path().join("m.gguf");
         model_with_template(&model, None);
-        let c = LlmConfig {
-            source: LlmSource::File(model.clone()),
-            ..test_cfg("spec-file", dir.path())
-        };
+        let c = LlmConfig { source: LlmSource::File(model.clone()), ..test_cfg("spec-file", dir.path()) };
         let (spec, slots) = child_spec(&c).await;
         assert!(slots);
         assert_eq!(spec.name, "llama-server");
         assert_eq!(spec.program, c.server_bin);
-        assert_eq!(
-            spec.env_remove,
-            vec!["LLAMA_API_KEY".to_owned()],
-            "the hub checks the key"
-        );
+        assert_eq!(spec.env_remove, vec!["LLAMA_API_KEY".to_owned()], "the hub checks the key");
         assert!(spec.env.is_empty(), "a model file needs no download cache");
         let h = spec.health.unwrap();
         assert_eq!(h.url, "http://127.0.0.1:8081/health");
@@ -763,29 +577,19 @@ mod tests {
         let repo = "inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M";
         let c = LlmConfig {
             source: LlmSource::HfRepo(repo.into()),
-            server_bin: server_script(
-                dir.path(),
-                "cached-server",
-                "cached models:\n   1. inclusionai/ling-3.0-tiny-gguf:q4_k_m  (4.8 GB)\n",
-            ),
+            server_bin: server_script(dir.path(), "cached-server", "cached models:\n   1. inclusionai/ling-3.0-tiny-gguf:q4_k_m  (4.8 GB)\n"),
             ..test_cfg("spec-cached", dir.path())
         };
         let (spec, _) = child_spec(&c).await;
         assert!(spec.args.contains(&"--offline".to_owned()));
-        assert_eq!(
-            spec.env,
-            vec![("LLAMA_CACHE".to_owned(), c.hf_cache_dir.display().to_string())]
-        );
+        assert_eq!(spec.env, vec![("LLAMA_CACHE".to_owned(), c.hf_cache_dir.display().to_string())]);
         assert!(c.hf_cache_dir.is_dir(), "the download cache folder is created");
     }
 
     #[tokio::test]
     async fn a_model_that_is_not_cached_is_downloaded() {
         let dir = tempfile::tempdir().unwrap();
-        let c = LlmConfig {
-            source: LlmSource::HfRepo("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M".into()),
-            ..test_cfg("spec-download", dir.path())
-        };
+        let c = LlmConfig { source: LlmSource::HfRepo("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M".into()), ..test_cfg("spec-download", dir.path()) };
         let (spec, _) = child_spec(&c).await;
         assert!(!spec.args.contains(&"--offline".to_owned()));
         assert!(spec.args.contains(&"-hf".to_owned()));
@@ -798,16 +602,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let model = dir.path().join("m.gguf");
         model_with_template(&model, Some(LING_TEMPLATE));
-        let c = LlmConfig {
-            source: LlmSource::File(model),
-            ..test_cfg("spec-template-ok", dir.path())
-        };
+        let c = LlmConfig { source: LlmSource::File(model), ..test_cfg("spec-template-ok", dir.path()) };
         let (spec, _) = child_spec(&c).await;
-        let at = spec
-            .args
-            .iter()
-            .position(|a| a == "--chat-template-file")
-            .expect("template flag");
+        let at = spec.args.iter().position(|a| a == "--chat-template-file").expect("template flag");
         let written = std::fs::read_to_string(&spec.args[at + 1]).unwrap();
         assert!(written.contains("messages[-1].role == 'tool'"), "{written}");
         assert!(spec.args[at + 1].ends_with("chat-template-spec-template-ok.jinja"));
@@ -821,34 +618,19 @@ mod tests {
         model_with_template(&model, Some(LING_TEMPLATE));
         let has_flag = |spec: &crate::supervisor::ChildSpec| spec.args.contains(&"--chat-template-file".to_owned());
 
-        let off = LlmConfig {
-            source: LlmSource::File(model.clone()),
-            template_fix: false,
-            ..test_cfg("spec-template-off", dir.path())
-        };
+        let off = LlmConfig { source: LlmSource::File(model.clone()), template_fix: false, ..test_cfg("spec-template-off", dir.path()) };
         assert!(!has_flag(&child_spec(&off).await.0));
 
         // The patch of LFM3 does not match the Ling template: it changed upstream.
-        let changed = LlmConfig {
-            source: LlmSource::File(model.clone()),
-            family: Family::Lfm3,
-            ..test_cfg("spec-template-changed", dir.path())
-        };
+        let changed = LlmConfig { source: LlmSource::File(model.clone()), family: Family::Lfm3, ..test_cfg("spec-template-changed", dir.path()) };
         assert!(!has_flag(&child_spec(&changed).await.0));
 
         let none = dir.path().join("none.gguf");
         model_with_template(&none, None);
-        let missing = LlmConfig {
-            source: LlmSource::File(none),
-            ..test_cfg("spec-template-missing", dir.path())
-        };
+        let missing = LlmConfig { source: LlmSource::File(none), ..test_cfg("spec-template-missing", dir.path()) };
         assert!(!has_flag(&child_spec(&missing).await.0));
 
-        let granite = LlmConfig {
-            source: LlmSource::File(model),
-            family: Family::Granite4,
-            ..test_cfg("spec-template-granite", dir.path())
-        };
+        let granite = LlmConfig { source: LlmSource::File(model), family: Family::Granite4, ..test_cfg("spec-template-granite", dir.path()) };
         assert!(!has_flag(&child_spec(&granite).await.0), "Granite needs no patch");
     }
 
@@ -857,10 +639,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let model = dir.path().join("m.gguf");
         model_with_template(&model, None);
-        let ok = LlmConfig {
-            source: LlmSource::File(model.clone()),
-            ..test_cfg("spec-slots-ok", dir.path())
-        };
+        let ok = LlmConfig { source: LlmSource::File(model.clone()), ..test_cfg("spec-slots-ok", dir.path()) };
         let (spec, usable) = child_spec(&ok).await;
         assert!(usable);
         assert!(spec.args.contains(&"--slot-save-path".to_owned()));
@@ -868,21 +647,12 @@ mod tests {
         assert!(!ok.slot_dir.join(".write-test").exists(), "the probe file is removed");
 
         // A path below a regular file cannot become a folder.
-        let blocked = LlmConfig {
-            source: LlmSource::File(model.clone()),
-            slot_dir: model.join("slots"),
-            ..test_cfg("spec-slots-blocked", dir.path())
-        };
+        let blocked = LlmConfig { source: LlmSource::File(model.clone()), slot_dir: model.join("slots"), ..test_cfg("spec-slots-blocked", dir.path()) };
         let (spec, usable) = child_spec(&blocked).await;
         assert!(!usable);
         assert!(!spec.args.contains(&"--slot-save-path".to_owned()));
 
-        let off = LlmConfig {
-            source: LlmSource::File(model),
-            slot_cache: false,
-            slot_dir: dir.path().join("never"),
-            ..test_cfg("spec-slots-off", dir.path())
-        };
+        let off = LlmConfig { source: LlmSource::File(model), slot_cache: false, slot_dir: dir.path().join("never"), ..test_cfg("spec-slots-off", dir.path()) };
         let (spec, usable) = child_spec(&off).await;
         assert!(!usable && !spec.args.contains(&"--slot-save-path".to_owned()));
         assert!(!off.slot_dir.exists(), "no folder is made when the cache is off");

@@ -20,11 +20,7 @@ fn pinned_build(manifest: &Path) -> String {
     println!("cargo:rerun-if-changed={}", bake.display());
     let text = std::fs::read_to_string(&bake).expect("docker-bake.hcl");
     text.lines()
-        .find_map(|l| {
-            l.trim()
-                .strip_prefix("variable \"LLAMACPP_BUILD\" { default = \"")
-                .and_then(|r| r.strip_suffix("\" }"))
-        })
+        .find_map(|l| l.trim().strip_prefix("variable \"LLAMACPP_BUILD\" { default = \"").and_then(|r| r.strip_suffix("\" }")))
         .expect("LLAMACPP_BUILD in docker-bake.hcl")
         .to_owned()
 }
@@ -42,11 +38,7 @@ fn generate(header: &Path, includes: &[PathBuf], library: &str, functions: &str,
     for dir in includes {
         builder = builder.clang_arg(format!("-I{}", dir.display()));
     }
-    builder
-        .generate()
-        .unwrap_or_else(|e| panic!("bindgen failed for {}: {e}", header.display()))
-        .write_to_file(out)
-        .expect("write bindings");
+    builder.generate().unwrap_or_else(|e| panic!("bindgen failed for {}: {e}", header.display())).write_to_file(out).expect("write bindings");
 }
 
 fn main() {
@@ -54,25 +46,14 @@ fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let dir = match env::var_os("LLAMA_INCLUDE_DIR") {
         Some(d) => PathBuf::from(d),
-        None => manifest
-            .join("target")
-            .join(format!("llama.cpp-{}", pinned_build(&manifest))),
+        None => manifest.join("target").join(format!("llama.cpp-{}", pinned_build(&manifest))),
     };
     let llama_h = dir.join("include/llama.h");
     if !llama_h.is_file() {
-        panic!(
-            "llama.cpp headers not found in {}. Run scripts/fetch-llama-headers.sh, or set LLAMA_INCLUDE_DIR.",
-            dir.display()
-        );
+        panic!("llama.cpp headers not found in {}. Run scripts/fetch-llama-headers.sh, or set LLAMA_INCLUDE_DIR.", dir.display());
     }
     let includes = [dir.join("include"), dir.join("ggml/include")];
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     generate(&llama_h, &includes, "Llama", LLAMA_FUNCTIONS, &out.join("llama_sys.rs"));
-    generate(
-        &dir.join("ggml/include/ggml-backend.h"),
-        &includes,
-        "Ggml",
-        GGML_FUNCTIONS,
-        &out.join("ggml_sys.rs"),
-    );
+    generate(&dir.join("ggml/include/ggml-backend.h"), &includes, "Ggml", GGML_FUNCTIONS, &out.join("ggml_sys.rs"));
 }

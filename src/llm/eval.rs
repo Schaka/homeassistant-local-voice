@@ -222,11 +222,7 @@ impl Summary {
         let mut times: Vec<f64> = rest.iter().map(|s| s.wall_s).collect();
         times.sort_by(|a, b| a.total_cmp(b));
         let mean = |v: &[f64]| {
-            if v.is_empty() {
-                0.0
-            } else {
-                v.iter().sum::<f64>() / v.len() as f64
-            }
+            if v.is_empty() { 0.0 } else { v.iter().sum::<f64>() / v.len() as f64 }
         };
         let median = match times.len() {
             0 => 0.0,
@@ -248,16 +244,8 @@ impl Summary {
             first_sample_s: samples.first().map_or(0.0, |s| s.wall_s),
             mean_s: mean(&times),
             median_s: median,
-            prompt_tps: if prompt_ms > 0.0 {
-                prompt_n as f64 * 1000.0 / prompt_ms
-            } else {
-                0.0
-            },
-            generation_tps: if predicted_ms > 0.0 {
-                predicted_n as f64 * 1000.0 / predicted_ms
-            } else {
-                0.0
-            },
+            prompt_tps: if prompt_ms > 0.0 { prompt_n as f64 * 1000.0 / prompt_ms } else { 0.0 },
+            generation_tps: if predicted_ms > 0.0 { predicted_n as f64 * 1000.0 / predicted_ms } else { 0.0 },
             processed_per_question: mean(&rest.iter().map(|s| s.prompt_n as f64).collect::<Vec<_>>()),
             max_processed_round: rest.iter().map(|s| s.max_round_prompt_n).max().unwrap_or(0),
         }
@@ -272,11 +260,7 @@ struct Client {
 
 impl Client {
     fn new(opts: &RunOptions) -> Result<Self> {
-        Ok(Self {
-            http: reqwest::Client::builder().timeout(opts.timeout).build()?,
-            base: opts.base_url.trim_end_matches('/').to_owned(),
-            key: opts.key.clone(),
-        })
+        Ok(Self { http: reqwest::Client::builder().timeout(opts.timeout).build()?, base: opts.base_url.trim_end_matches('/').to_owned(), key: opts.key.clone() })
     }
 
     fn auth(&self, r: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -288,13 +272,7 @@ impl Client {
 
     async fn model(&self) -> String {
         let got = async {
-            let v: Value = self
-                .auth(self.http.get(format!("{}/models", self.base)))
-                .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
+            let v: Value = self.auth(self.http.get(format!("{}/models", self.base))).send().await?.error_for_status()?.json().await?;
             Ok::<_, anyhow::Error>(v["data"][0]["id"].as_str().map(str::to_owned))
         }
         .await;
@@ -302,10 +280,7 @@ impl Client {
     }
 
     async fn chat(&self, body: &Value) -> Result<Value> {
-        let resp = self
-            .auth(self.http.post(format!("{}/chat/completions", self.base)).json(body))
-            .send()
-            .await?;
+        let resp = self.auth(self.http.post(format!("{}/chat/completions", self.base)).json(body)).send().await?;
         let status = resp.status();
         let text = resp.text().await?;
         if !status.is_success() {
@@ -397,26 +372,13 @@ impl Timings {
         self.prompt_ms += t["prompt_ms"].as_f64().unwrap_or(0.0);
         self.predicted_n += t["predicted_n"].as_u64().unwrap_or(0);
         self.predicted_ms += t["predicted_ms"].as_f64().unwrap_or(0.0);
-        self.cached += resp["usage"]["prompt_tokens_details"]["cached_tokens"]
-            .as_u64()
-            .or_else(|| t["cache_n"].as_u64())
-            .unwrap_or(0);
+        self.cached += resp["usage"]["prompt_tokens_details"]["cached_tokens"].as_u64().or_else(|| t["cache_n"].as_u64()).unwrap_or(0);
     }
 }
 
-async fn run_question(
-    client: &Client,
-    fx: &Fixture,
-    q: &Question,
-    repeat: usize,
-    opts: &RunOptions,
-    model: &str,
-) -> Sample {
+async fn run_question(client: &Client, fx: &Fixture, q: &Question, repeat: usize, opts: &RunOptions, model: &str) -> Sample {
     let start = Instant::now();
-    let mut messages = vec![
-        json!({"role": "system", "content": fx.system_prompt()}),
-        json!({"role": "user", "content": q.text}),
-    ];
+    let mut messages = vec![json!({"role": "system", "content": fx.system_prompt()}), json!({"role": "user", "content": q.text})];
     let tools = fx.tools_json();
     let mut calls: Vec<(String, Value)> = Vec::new();
     let mut reasons = Vec::new();
@@ -452,8 +414,7 @@ async fn run_question(
             break;
         }
         // Home Assistant sends the text and the tool calls back, never the thinking.
-        messages
-            .push(json!({"role": "assistant", "content": msg["content"].as_str().unwrap_or(""), "tool_calls": wanted}));
+        messages.push(json!({"role": "assistant", "content": msg["content"].as_str().unwrap_or(""), "tool_calls": wanted}));
         for (i, call) in wanted.iter().enumerate() {
             let name = call["function"]["name"].as_str().unwrap_or("").to_owned();
             let raw = call["function"]["arguments"].as_str().unwrap_or("{}");
@@ -462,15 +423,8 @@ async fn run_question(
                 reasons.push(format!("the arguments of {name} are no JSON: {raw}"));
                 Value::Null
             });
-            let id = call["id"]
-                .as_str()
-                .map_or_else(|| format!("call_{rounds}_{i}"), str::to_owned);
-            let result = q
-                .results
-                .get(&name)
-                .or_else(|| fx.default_results.get(&name))
-                .cloned()
-                .unwrap_or_else(|| "ok".to_owned());
+            let id = call["id"].as_str().map_or_else(|| format!("call_{rounds}_{i}"), str::to_owned);
+            let result = q.results.get(&name).or_else(|| fx.default_results.get(&name)).cloned().unwrap_or_else(|| "ok".to_owned());
             messages.push(json!({"role": "tool", "tool_call_id": id, "content": result}));
             calls.push((name, args));
         }
@@ -511,11 +465,7 @@ async fn run_question(
 pub async fn run(fx: &Fixture, opts: &RunOptions) -> Result<Report> {
     let client = Client::new(opts)?;
     let model = client.model().await;
-    let questions: Vec<&Question> = fx
-        .questions
-        .iter()
-        .filter(|q| opts.only.is_empty() || opts.only.contains(&q.id))
-        .collect();
+    let questions: Vec<&Question> = fx.questions.iter().filter(|q| opts.only.is_empty() || opts.only.contains(&q.id)).collect();
     if questions.is_empty() {
         bail!("no question matches {:?}", opts.only);
     }
@@ -523,25 +473,12 @@ pub async fn run(fx: &Fixture, opts: &RunOptions) -> Result<Report> {
     for repeat in 0..opts.repeat.max(1) {
         for q in &questions {
             let s = run_question(&client, fx, q, repeat, opts, &model).await;
-            println!(
-                "{:<2} {:<22} {:>6.1} s  {}",
-                if s.correct { "ok" } else { "NO" },
-                s.id,
-                s.wall_s,
-                s.reasons.join("; ")
-            );
+            println!("{:<2} {:<22} {:>6.1} s  {}", if s.correct { "ok" } else { "NO" }, s.id, s.wall_s, s.reasons.join("; "));
             samples.push(s);
         }
     }
     Ok(Report {
-        meta: Meta {
-            base_url: opts.base_url.clone(),
-            model,
-            temperature: opts.temperature,
-            top_p: opts.top_p,
-            repeat: opts.repeat.max(1),
-            fixture_version: fx.version,
-        },
+        meta: Meta { base_url: opts.base_url.clone(), model, temperature: opts.temperature, top_p: opts.top_p, repeat: opts.repeat.max(1), fixture_version: fx.version },
         summary: Summary::from_samples(&samples),
         samples,
     })
@@ -552,22 +489,13 @@ pub fn print_summary(r: &Report) {
     println!("model {}", r.meta.model);
     println!(
         "correct {}/{} (known failures {}/{}), empty replies {}, tool errors {}, request errors {}",
-        s.gating_correct,
-        s.gating_total,
-        s.known_failure_correct,
-        s.known_failure_total,
-        s.empty_replies,
-        s.tool_errors,
-        s.errors
+        s.gating_correct, s.gating_total, s.known_failure_correct, s.known_failure_total, s.empty_replies, s.tool_errors, s.errors
     );
     println!(
         "first request {:.1} s, then {:.1} s mean and {:.1} s median per question, {:.0} tokens processed per question (at most {} in one request)",
         s.first_sample_s, s.mean_s, s.median_s, s.processed_per_question, s.max_processed_round
     );
-    println!(
-        "prompt {:.0} tokens/s, generation {:.1} tokens/s",
-        s.prompt_tps, s.generation_tps
-    );
+    println!("prompt {:.0} tokens/s, generation {:.1} tokens/s", s.prompt_tps, s.generation_tps);
 }
 
 /// What engine B must achieve against engine A.
@@ -583,11 +511,7 @@ pub struct Gate {
 
 impl Default for Gate {
     fn default() -> Self {
-        Self {
-            quality_slack: 0.05,
-            time_gain: 0.20,
-            first_gain: 0.30,
-        }
+        Self { quality_slack: 0.05, time_gain: 0.20, first_gain: 0.30 }
     }
 }
 
@@ -610,35 +534,12 @@ pub fn compare(a: &Report, b: &Report, gate: Gate) -> Verdict {
         lines.push(format!("{} {text}", if ok { "PASS" } else { "FAIL" }));
         pass &= ok;
     };
-    let (qa, qb) = (
-        rate(sa.gating_correct, sa.gating_total),
-        rate(sb.gating_correct, sb.gating_total),
-    );
-    check(
-        qb + gate.quality_slack >= qa,
-        format!(
-            "correct answers {:.0}% against {:.0}% (slack {:.0} points)",
-            qb * 100.0,
-            qa * 100.0,
-            gate.quality_slack * 100.0
-        ),
-    );
-    let (ea, eb) = (
-        rate(sa.empty_replies, a.samples.len()),
-        rate(sb.empty_replies, b.samples.len()),
-    );
-    check(
-        eb <= ea + gate.quality_slack,
-        format!("empty replies {:.0}% against {:.0}%", eb * 100.0, ea * 100.0),
-    );
-    let (ta, tb) = (
-        rate(sa.tool_errors, a.samples.len()),
-        rate(sb.tool_errors, b.samples.len()),
-    );
-    check(
-        tb <= ta + gate.quality_slack,
-        format!("tool errors {:.0}% against {:.0}%", tb * 100.0, ta * 100.0),
-    );
+    let (qa, qb) = (rate(sa.gating_correct, sa.gating_total), rate(sb.gating_correct, sb.gating_total));
+    check(qb + gate.quality_slack >= qa, format!("correct answers {:.0}% against {:.0}% (slack {:.0} points)", qb * 100.0, qa * 100.0, gate.quality_slack * 100.0));
+    let (ea, eb) = (rate(sa.empty_replies, a.samples.len()), rate(sb.empty_replies, b.samples.len()));
+    check(eb <= ea + gate.quality_slack, format!("empty replies {:.0}% against {:.0}%", eb * 100.0, ea * 100.0));
+    let (ta, tb) = (rate(sa.tool_errors, a.samples.len()), rate(sb.tool_errors, b.samples.len()));
+    check(tb <= ta + gate.quality_slack, format!("tool errors {:.0}% against {:.0}%", tb * 100.0, ta * 100.0));
     check(sb.errors == 0, format!("{} failed requests", sb.errors));
     let per_question = sb.mean_s <= sa.mean_s * (1.0 - gate.time_gain);
     let first = sb.first_sample_s <= sa.first_sample_s * (1.0 - gate.first_gain);
@@ -691,15 +592,7 @@ mod tests {
     }
 
     fn opts(port: u16) -> RunOptions {
-        RunOptions {
-            base_url: format!("http://127.0.0.1:{port}/v1"),
-            key: None,
-            repeat: 1,
-            temperature: 0.7,
-            top_p: 1.0,
-            only: vec![],
-            timeout: Duration::from_secs(5),
-        }
+        RunOptions { base_url: format!("http://127.0.0.1:{port}/v1"), key: None, repeat: 1, temperature: 0.7, top_p: 1.0, only: vec![], timeout: Duration::from_secs(5) }
     }
 
     async fn run_with(replies: Vec<String>, q: Question, repeat: usize) -> (Report, Fake) {
@@ -722,14 +615,8 @@ mod tests {
         let q = question(json!({"id": "c", "text": "cancel my timer",
             "tool": {"name": "HassCancelTimer", "or": ["HassCancelAllTimers"], "args": {"name": "pizza"}}}));
         assert!(check_tools(&q, &[("HassCancelAllTimers".into(), json!({}))]).is_empty());
-        assert_eq!(
-            check_tools(&q, &[("HassCancelTimer".into(), json!({"name": "tea"}))]),
-            ["argument name=\"tea\" lacks \"pizza\""]
-        );
-        assert_eq!(
-            check_tools(&q, &[("HassTurnOn".into(), json!({}))]),
-            ["did not call HassCancelTimer"]
-        );
+        assert_eq!(check_tools(&q, &[("HassCancelTimer".into(), json!({"name": "tea"}))]), ["argument name=\"tea\" lacks \"pizza\""]);
+        assert_eq!(check_tools(&q, &[("HassTurnOn".into(), json!({}))]), ["did not call HassCancelTimer"]);
     }
 
     #[test]
@@ -742,37 +629,19 @@ mod tests {
     fn check_fixture(fx: &Fixture) {
         let names: Vec<&str> = fx.tools.iter().map(|t| t.name.as_str()).collect();
         for tool in fx.default_results.keys() {
-            assert!(
-                names.contains(&tool.as_str()),
-                "default result of the unknown tool {tool}"
-            );
+            assert!(names.contains(&tool.as_str()), "default result of the unknown tool {tool}");
         }
         let mut ids = std::collections::BTreeSet::new();
         for q in &fx.questions {
             assert!(ids.insert(q.id.clone()), "duplicate id {}", q.id);
-            let mentioned = q
-                .tool
-                .iter()
-                .flat_map(|t| std::iter::once(&t.name).chain(&t.or))
-                .chain(&q.allow_tools)
-                .chain(&q.forbid_tools)
-                .chain(q.results.keys());
+            let mentioned = q.tool.iter().flat_map(|t| std::iter::once(&t.name).chain(&t.or)).chain(&q.allow_tools).chain(&q.forbid_tools).chain(q.results.keys());
             for tool in mentioned {
                 assert!(names.contains(&tool.as_str()), "{}: unknown tool {tool}", q.id);
             }
             if let Some(t) = &q.tool {
-                assert!(
-                    q.results.contains_key(&t.name) || fx.default_results.contains_key(&t.name),
-                    "{}: no scripted result for {}",
-                    q.id,
-                    t.name
-                );
+                assert!(q.results.contains_key(&t.name) || fx.default_results.contains_key(&t.name), "{}: no scripted result for {}", q.id, t.name);
             }
-            assert!(
-                !q.answer_any.is_empty() || !q.answer_all.is_empty() || q.answer_min_chars.is_some(),
-                "{}: no check of the answer",
-                q.id
-            );
+            assert!(!q.answer_any.is_empty() || !q.answer_all.is_empty() || q.answer_min_chars.is_some(), "{}: no check of the answer", q.id);
         }
         // The set needs questions that must find nothing.
         assert!(fx.questions.iter().filter(|q| q.tool.is_none()).count() >= 3);
@@ -793,15 +662,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_tool_call_then_an_answer_is_correct_and_sent_back_the_way_home_assistant_does() {
-        let (report, fake) = run_with(
-            vec![
-                tool_reply("HassTurnOn", r#"{"name":"light.kitchen"}"#),
-                text_reply("The kitchen light is on."),
-            ],
-            light_on(),
-            1,
-        )
-        .await;
+        let (report, fake) = run_with(vec![tool_reply("HassTurnOn", r#"{"name":"light.kitchen"}"#), text_reply("The kitchen light is on.")], light_on(), 1).await;
         let s = &report.samples[0];
         assert!(s.correct, "{:?}", s.reasons);
         assert_eq!((s.rounds, s.tools.clone()), (2, vec!["HassTurnOn".to_owned()]));
@@ -820,49 +681,19 @@ mod tests {
         assert_eq!(m[3]["role"], "tool");
         assert_eq!(m[3]["tool_call_id"], "c1");
         assert_eq!(m[3]["content"], "RESULT-OF-TOOL");
-        assert_eq!(
-            second["tools"].as_array().unwrap().len(),
-            Fixture::builtin().unwrap().tools.len()
-        );
+        assert_eq!(second["tools"].as_array().unwrap().len(), Fixture::builtin().unwrap().tools.len());
         assert_eq!(second["temperature"], 0.7);
         assert_eq!(second["stream"], false);
     }
 
     #[tokio::test]
     async fn a_wrong_tool_or_a_wrong_argument_is_a_tool_error() {
-        let (r, _) = run_with(
-            vec![tool_reply("HassTurnOff", "{}"), text_reply("Done kitchen.")],
-            light_on(),
-            1,
-        )
-        .await;
+        let (r, _) = run_with(vec![tool_reply("HassTurnOff", "{}"), text_reply("Done kitchen.")], light_on(), 1).await;
         assert!(!r.samples[0].correct && r.samples[0].tool_error);
-        assert!(
-            r.samples[0]
-                .reasons
-                .iter()
-                .any(|x| x.contains("did not call HassTurnOn"))
-        );
-        let (r, _) = run_with(
-            vec![
-                tool_reply("HassTurnOn", r#"{"name":"bedroom"}"#),
-                text_reply("Kitchen done."),
-            ],
-            light_on(),
-            1,
-        )
-        .await;
-        assert!(
-            r.samples[0].reasons.iter().any(|x| x.contains("lacks \"kitchen\"")),
-            "{:?}",
-            r.samples[0].reasons
-        );
-        let (r, _) = run_with(
-            vec![tool_reply("HassTurnOn", "{broken"), text_reply("Kitchen done.")],
-            light_on(),
-            1,
-        )
-        .await;
+        assert!(r.samples[0].reasons.iter().any(|x| x.contains("did not call HassTurnOn")));
+        let (r, _) = run_with(vec![tool_reply("HassTurnOn", r#"{"name":"bedroom"}"#), text_reply("Kitchen done.")], light_on(), 1).await;
+        assert!(r.samples[0].reasons.iter().any(|x| x.contains("lacks \"kitchen\"")), "{:?}", r.samples[0].reasons);
+        let (r, _) = run_with(vec![tool_reply("HassTurnOn", "{broken"), text_reply("Kitchen done.")], light_on(), 1).await;
         assert!(r.samples[0].tool_error);
     }
 
@@ -871,12 +702,7 @@ mod tests {
         let q = question(json!({"id": "joke", "text": "Tell me a joke.", "tool": null, "answer_min_chars": 5}));
         let (ok, _) = run_with(vec![text_reply("Why did the chicken cross the road?")], q.clone(), 1).await;
         assert!(ok.samples[0].correct);
-        let (bad, _) = run_with(
-            vec![tool_reply("web_search", "{}"), text_reply("Here is a joke for you.")],
-            q,
-            1,
-        )
-        .await;
+        let (bad, _) = run_with(vec![tool_reply("web_search", "{}"), text_reply("Here is a joke for you.")], q, 1).await;
         assert!(!bad.samples[0].correct && bad.samples[0].tool_error);
     }
 
@@ -884,38 +710,15 @@ mod tests {
     async fn allowed_and_forbidden_tools() {
         let q = question(json!({"id": "list", "text": "Is milk on the list?", "tool": null,
             "allow_tools": ["GetLiveContext"], "forbid_tools": ["HassListAddItem"], "answer_any": ["milk"]}));
-        let (ok, _) = run_with(
-            vec![tool_reply("GetLiveContext", "{}"), text_reply("Yes, milk is on it.")],
-            q.clone(),
-            1,
-        )
-        .await;
+        let (ok, _) = run_with(vec![tool_reply("GetLiveContext", "{}"), text_reply("Yes, milk is on it.")], q.clone(), 1).await;
         assert!(ok.samples[0].correct, "{:?}", ok.samples[0].reasons);
-        let (bad, _) = run_with(
-            vec![
-                tool_reply("HassListAddItem", r#"{"item":"milk"}"#),
-                text_reply("Added milk."),
-            ],
-            q,
-            1,
-        )
-        .await;
-        assert!(
-            bad.samples[0]
-                .reasons
-                .iter()
-                .any(|x| x.contains("forbidden tool HassListAddItem"))
-        );
+        let (bad, _) = run_with(vec![tool_reply("HassListAddItem", r#"{"item":"milk"}"#), text_reply("Added milk.")], q, 1).await;
+        assert!(bad.samples[0].reasons.iter().any(|x| x.contains("forbidden tool HassListAddItem")));
     }
 
     #[tokio::test]
     async fn an_empty_reply_is_counted_even_when_the_model_only_thought() {
-        let (r, _) = run_with(
-            vec![tool_reply("HassTurnOn", r#"{"name":"kitchen"}"#), text_reply("")],
-            light_on(),
-            1,
-        )
-        .await;
+        let (r, _) = run_with(vec![tool_reply("HassTurnOn", r#"{"name":"kitchen"}"#), text_reply("")], light_on(), 1).await;
         let s = &r.samples[0];
         assert!(s.empty_reply && !s.correct);
         assert_eq!(r.summary.empty_replies, 1);
@@ -929,10 +732,7 @@ mod tests {
         assert!(ok.samples[0].correct);
         let (bad, _) = run_with(vec![text_reply("Living room and kitchen.")], q, 1).await;
         let reasons = bad.samples[0].reasons.join(" | ");
-        assert!(
-            reasons.contains("lacks \"bedroom\"") && reasons.contains("has \"kitchen\""),
-            "{reasons}"
-        );
+        assert!(reasons.contains("lacks \"bedroom\"") && reasons.contains("has \"kitchen\""), "{reasons}");
     }
 
     #[tokio::test]
@@ -944,11 +744,7 @@ mod tests {
         o.repeat = 2;
         let r = run(&fixture(vec![light_on()]), &o).await.unwrap();
         assert_eq!(r.samples.len(), 2);
-        assert!(
-            r.samples
-                .iter()
-                .all(|s| s.error.as_deref().is_some_and(|e| e.contains("HTTP 500")))
-        );
+        assert!(r.samples.iter().all(|s| s.error.as_deref().is_some_and(|e| e.contains("HTTP 500"))));
         assert_eq!(r.summary.errors, 2);
         assert_eq!(r.summary.empty_replies, 0, "an error is no empty reply");
     }
@@ -1003,14 +799,7 @@ mod tests {
 
     fn report(samples: Vec<Sample>) -> Report {
         Report {
-            meta: Meta {
-                base_url: "x".into(),
-                model: "m".into(),
-                temperature: 0.7,
-                top_p: 1.0,
-                repeat: 1,
-                fixture_version: 1,
-            },
+            meta: Meta { base_url: "x".into(), model: "m".into(), temperature: 0.7, top_p: 1.0, repeat: 1, fixture_version: 1 },
             summary: Summary::from_samples(&samples),
             samples,
         }
@@ -1022,12 +811,7 @@ mod tests {
         known.known_failure = true;
         let mut empty = sample("c", false, 5.0, 100);
         empty.empty_reply = true;
-        let r = report(vec![
-            sample("a", true, 40.0, 5000),
-            sample("b", true, 2.0, 100),
-            empty,
-            known,
-        ]);
+        let r = report(vec![sample("a", true, 40.0, 5000), sample("b", true, 2.0, 100), empty, known]);
         let s = &r.summary;
         assert_eq!((s.gating_total, s.gating_correct), (3, 2));
         assert_eq!((s.known_failure_total, s.known_failure_correct), (1, 0));
@@ -1080,12 +864,7 @@ mod tests {
             s.empty_reply = true;
         }
         b.summary = Summary::from_samples(&b.samples);
-        assert!(
-            compare(&a, &b, Gate::default())
-                .lines
-                .iter()
-                .any(|l| l.starts_with("FAIL empty replies"))
-        );
+        assert!(compare(&a, &b, Gate::default()).lines.iter().any(|l| l.starts_with("FAIL empty replies")));
         let mut c = many(18, 20, 3.0, 20.0);
         c.samples[3].error = Some("HTTP 500".into());
         c.summary = Summary::from_samples(&c.samples);

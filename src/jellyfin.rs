@@ -144,17 +144,11 @@ fn score(query: &str, title: &str) -> Option<Score> {
     if q == text::squashed(main) {
         return Some(Score::Main);
     }
-    let wanted: Vec<String> = text::words(query)
-        .into_iter()
-        .filter(|w| !FILLER.contains(&w.as_str()))
-        .collect();
+    let wanted: Vec<String> = text::words(query).into_iter().filter(|w| !FILLER.contains(&w.as_str())).collect();
     // All query words must be in the title (or its main part), and they must be
     // more than half of its words: "the office" must not find "Office Space".
     let covers = |t: &str| {
-        let have: Vec<String> = text::words(t)
-            .into_iter()
-            .filter(|w| !FILLER.contains(&w.as_str()))
-            .collect();
+        let have: Vec<String> = text::words(t).into_iter().filter(|w| !FILLER.contains(&w.as_str())).collect();
         wanted.iter().all(|w| have.contains(w)) && wanted.len() * 2 > have.len()
     };
     (!wanted.is_empty() && (covers(title) || covers(main))).then_some(Score::Words)
@@ -166,14 +160,7 @@ pub fn best_match<'a>(query: &str, library: &'a [Item]) -> Option<&'a Item> {
     library
         .iter()
         .filter_map(|item| score(query, &item.name).map(|s| (s, item)))
-        .min_by_key(|(s, item)| {
-            (
-                *s,
-                item.kind != "Series",
-                item.user_data.played,
-                item.production_year.unwrap_or(i32::MAX),
-            )
-        })
+        .min_by_key(|(s, item)| (*s, item.kind != "Series", item.user_data.played, item.production_year.unwrap_or(i32::MAX)))
         .map(|(_, item)| item)
 }
 
@@ -197,16 +184,11 @@ pub fn fuzzy_match<'a>(query: &str, library: &'a [Item]) -> Option<(&'a Item, f3
         .filter(|(_, sim)| *sim >= FUZZY_MIN)
         .min_by(|(a, sa), (b, sb)| {
             sb.total_cmp(sa).then_with(|| {
-                (
-                    a.kind != "Series",
-                    a.user_data.played,
-                    a.production_year.unwrap_or(i32::MAX),
-                )
-                    .cmp(&(
-                        b.kind != "Series",
-                        b.user_data.played,
-                        b.production_year.unwrap_or(i32::MAX),
-                    ))
+                (a.kind != "Series", a.user_data.played, a.production_year.unwrap_or(i32::MAX)).cmp(&(
+                    b.kind != "Series",
+                    b.user_data.played,
+                    b.production_year.unwrap_or(i32::MAX),
+                ))
             })
         })
 }
@@ -219,24 +201,13 @@ pub fn sound_match<'a>(query: &str, library: &'a [Item]) -> Option<&'a Item> {
     if q.len() < 3 {
         return None;
     }
-    let found: Vec<&Item> = library
-        .iter()
-        .filter(|i| text::skeleton(main_title(&i.name)) == q)
-        .collect();
+    let found: Vec<&Item> = library.iter().filter(|i| text::skeleton(main_title(&i.name)) == q).collect();
     let first = *found.first()?;
-    let same_work = found
-        .iter()
-        .all(|i| text::squashed(main_title(&i.name)) == text::squashed(main_title(&first.name)));
+    let same_work = found.iter().all(|i| text::squashed(main_title(&i.name)) == text::squashed(main_title(&first.name)));
     if !same_work {
         return None;
     }
-    found.into_iter().min_by_key(|i| {
-        (
-            i.kind != "Series",
-            i.user_data.played,
-            i.production_year.unwrap_or(i32::MAX),
-        )
-    })
+    found.into_iter().min_by_key(|i| (i.kind != "Series", i.user_data.played, i.production_year.unwrap_or(i32::MAX)))
 }
 
 /// For a title-like query, the semantic winner must share letters with it:
@@ -265,11 +236,7 @@ pub fn split_episode(query: &str) -> (String, Option<u32>, Option<u32>) {
     };
     let season = number_after("season");
     let episode = number_after("episode");
-    let cut = [season.map(|(i, _)| i), episode.map(|(i, _)| i)]
-        .into_iter()
-        .flatten()
-        .min()
-        .unwrap_or(words.len());
+    let cut = [season.map(|(i, _)| i), episode.map(|(i, _)| i)].into_iter().flatten().min().unwrap_or(words.len());
     (words[..cut].join(" "), season.map(|(_, n)| n), episode.map(|(_, n)| n))
 }
 
@@ -285,12 +252,7 @@ pub struct Jellyfin {
 impl Jellyfin {
     pub fn new(cfg: JellyfinConfig) -> Result<Self> {
         let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).build()?;
-        Ok(Self {
-            media: std::sync::OnceLock::new(),
-            client,
-            cfg,
-            library: Mutex::new(None),
-        })
+        Ok(Self { media: std::sync::OnceLock::new(), client, cfg, library: Mutex::new(None) })
     }
 
     async fn get<T: serde::de::DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> Result<T> {
@@ -311,14 +273,7 @@ impl Jellyfin {
     /// One page of library items as raw JSON, and the total count. `ids`
     /// limits the result to these items. Collections are expanded, missing
     /// (virtual) episodes are left out.
-    pub async fn items_page(
-        &self,
-        types: &str,
-        fields: &str,
-        start: usize,
-        limit: usize,
-        ids: Option<&str>,
-    ) -> Result<(Vec<Value>, usize)> {
+    pub async fn items_page(&self, types: &str, fields: &str, start: usize, limit: usize, ids: Option<&str>) -> Result<(Vec<Value>, usize)> {
         let start = start.to_string();
         let limit = limit.to_string();
         let mut query = vec![
@@ -375,13 +330,7 @@ impl Jellyfin {
                         (true, false) => "rejected, the title shares too few letters with the query",
                         (false, _) => "rejected by the gate",
                     };
-                    tracing::info!(
-                        "jellyfin {words:?}: semantic {} ({:?}) score {:.3} margin {:.3}: {verdict}",
-                        s.name,
-                        s.kind,
-                        s.score,
-                        s.margin
-                    );
+                    tracing::info!("jellyfin {words:?}: semantic {} ({:?}) score {:.3} margin {:.3}: {verdict}", s.name, s.kind, s.score, s.margin);
                     if s.accepted && lexical {
                         let item = match library.iter().find(|i| i.id == s.id) {
                             Some(i) => i.clone(),
@@ -396,18 +345,7 @@ impl Jellyfin {
         }
         // Items added after the title list was cached. Only a close title counts:
         // Jellyfin's search finds "Office Space" for "the office".
-        let found: Items = self
-            .get(
-                "/Items",
-                &[
-                    ("searchTerm", words),
-                    ("IncludeItemTypes", "Series,Movie"),
-                    ("Recursive", "true"),
-                    ("userId", user_id),
-                    ("Limit", "1"),
-                ],
-            )
-            .await?;
+        let found: Items = self.get("/Items", &[("searchTerm", words), ("IncludeItemTypes", "Series,Movie"), ("Recursive", "true"), ("userId", user_id), ("Limit", "1")]).await?;
         if let Some(item) = found.items.into_iter().next() {
             let sim = text::similarity(words, main_title(&item.name)).max(text::similarity(words, &item.name));
             if sim >= FUZZY_MIN {
@@ -467,17 +405,7 @@ impl Jellyfin {
     }
 
     async fn next_up(&self, user_id: &str, series_id: &str) -> Result<Option<Item>> {
-        let list: Items = self
-            .get(
-                "/Shows/NextUp",
-                &[
-                    ("seriesId", series_id),
-                    ("userId", user_id),
-                    ("Limit", "1"),
-                    ("enableResumable", "true"),
-                ],
-            )
-            .await?;
+        let list: Items = self.get("/Shows/NextUp", &[("seriesId", series_id), ("userId", user_id), ("Limit", "1"), ("enableResumable", "true")]).await?;
         Ok(list.items.into_iter().next())
     }
 
@@ -499,11 +427,7 @@ impl Jellyfin {
             }),
             _ => None,
         };
-        let user = user
-            .filter(|u| !u.is_empty())
-            .map(str::to_owned)
-            .or(from_session)
-            .unwrap_or_else(|| self.cfg.user.clone());
+        let user = user.filter(|u| !u.is_empty()).map(str::to_owned).or(from_session).unwrap_or_else(|| self.cfg.user.clone());
         let user_id = self.user_id(&user).await?;
         let info: Value = self.get("/System/Info/Public", &[]).await?;
         let server_id = info["Id"].as_str().unwrap_or_default().to_owned();
@@ -519,18 +443,11 @@ impl Jellyfin {
         // series decides. Otherwise that episode plays.
         if item.kind == "Episode"
             && (season.is_some() || episode.is_some())
-            && let Some(series) = item
-                .series_id
-                .as_deref()
-                .and_then(|id| library.iter().find(|i| i.id == id))
+            && let Some(series) = item.series_id.as_deref().and_then(|id| library.iter().find(|i| i.id == id))
         {
             item = series.clone();
         }
-        let title = if item.kind == "Episode" {
-            item.series_name.clone().unwrap_or_else(|| item.name.clone())
-        } else {
-            item.name.clone()
-        };
+        let title = if item.kind == "Episode" { item.series_name.clone().unwrap_or_else(|| item.name.clone()) } else { item.name.clone() };
         let pick = |ep: Option<&Item>, target: &Item| Pick {
             matched,
             score,
@@ -541,11 +458,7 @@ impl Jellyfin {
             episode_title: ep.map(|e| e.name.clone()),
             season: ep.and_then(|e| e.parent_index_number),
             episode: ep.and_then(|e| e.index_number),
-            resume_seconds: if target.user_data.played {
-                0
-            } else {
-                target.user_data.playback_position_ticks / 10_000_000
-            },
+            resume_seconds: if target.user_data.played { 0 } else { target.user_data.playback_position_ticks / 10_000_000 },
             user: user.clone(),
             user_id: user_id.clone(),
             server_id: server_id.clone(),
@@ -557,9 +470,7 @@ impl Jellyfin {
             return Ok(Some(pick(None, &item)));
         }
         let chosen = if season.is_some() || episode.is_some() {
-            self.episodes(&user_id, &item.id).await?.into_iter().find(|e| {
-                season.is_none_or(|s| e.parent_index_number == Some(s)) && e.index_number == Some(episode.unwrap_or(1))
-            })
+            self.episodes(&user_id, &item.id).await?.into_iter().find(|e| season.is_none_or(|s| e.parent_index_number == Some(s)) && e.index_number == Some(episode.unwrap_or(1)))
         } else {
             match self.next_up(&user_id, &item.id).await? {
                 Some(e) => Some(e),
@@ -574,21 +485,8 @@ impl Jellyfin {
 /// See `Jellyfin::session_user`. Sessions come newest first from Jellyfin.
 pub fn session_user_of(sessions: &[Value], devices: &str) -> Option<String> {
     let wanted: Vec<String> = devices.split(',').map(|d| d.trim().to_lowercase()).collect();
-    let on_device: Vec<&Value> = sessions
-        .iter()
-        .filter(|s| {
-            s["DeviceName"]
-                .as_str()
-                .is_some_and(|d| wanted.contains(&d.to_lowercase()))
-                && s["UserName"].is_string()
-        })
-        .collect();
-    on_device
-        .iter()
-        .find(|s| s["NowPlayingItem"].is_object())
-        .or(on_device.first())
-        .and_then(|s| s["UserName"].as_str())
-        .map(str::to_owned)
+    let on_device: Vec<&Value> = sessions.iter().filter(|s| s["DeviceName"].as_str().is_some_and(|d| wanted.contains(&d.to_lowercase())) && s["UserName"].is_string()).collect();
+    on_device.iter().find(|s| s["NowPlayingItem"].is_object()).or(on_device.first()).and_then(|s| s["UserName"].as_str()).map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -601,10 +499,7 @@ mod tests {
             name: name.to_owned(),
             kind: kind.to_owned(),
             production_year: Some(year),
-            user_data: UserData {
-                played,
-                playback_position_ticks: 0,
-            },
+            user_data: UserData { played, playback_position_ticks: 0 },
             parent_index_number: None,
             index_number: None,
             series_id: None,
@@ -647,8 +542,7 @@ mod tests {
     fn episodes_without_a_name_parse() {
         // Jellyfin sends episodes without a Name. One such episode must not
         // fail the whole episode list.
-        let list: Items =
-            serde_json::from_str(r#"{"Items": [{"Id": "e1", "Type": "Episode", "IndexNumber": 3}]}"#).unwrap();
+        let list: Items = serde_json::from_str(r#"{"Items": [{"Id": "e1", "Type": "Episode", "IndexNumber": 3}]}"#).unwrap();
         assert_eq!(list.items[0].name, "");
         assert_eq!(list.items[0].index_number, Some(3));
     }
@@ -657,19 +551,10 @@ mod tests {
     fn sound_and_semantic_title_checks() {
         let mut lib = library();
         lib.push(item("Futurama", "Series", 1999, false));
-        assert_eq!(
-            sound_match("freeran", &lib).map(|i| i.name.as_str()),
-            Some("Frieren: Beyond Journey's End")
-        );
-        assert_eq!(
-            sound_match("fryren", &lib).map(|i| i.name.as_str()),
-            Some("Frieren: Beyond Journey's End")
-        );
+        assert_eq!(sound_match("freeran", &lib).map(|i| i.name.as_str()), Some("Frieren: Beyond Journey's End"));
+        assert_eq!(sound_match("fryren", &lib).map(|i| i.name.as_str()), Some("Frieren: Beyond Journey's End"));
         assert!(sound_match("xy", &lib).is_none(), "too short");
-        assert!(semantic_title_ok(
-            "harry potter",
-            "Harry Potter and the Chamber of Secrets"
-        ));
+        assert!(semantic_title_ok("harry potter", "Harry Potter and the Chamber of Secrets"));
         assert!(semantic_title_ok("arcain", "Arcane"));
         assert!(!semantic_title_ok("fryren", "Futurama"));
         assert!(!semantic_title_ok("game of thrones", "House of the Dragon"));
@@ -684,15 +569,9 @@ mod tests {
         lib.push(item("Interstellar", "Movie", 2014, false));
         let name = |q: &str| fuzzy_match(q, &lib).map(|(i, _)| i.name.clone());
         // All three Lord of the Rings films share the main title: the oldest unwatched one wins.
-        assert_eq!(
-            name("lord of the rinks").as_deref(),
-            Some("The Lord of the Rings: The Two Towers")
-        );
+        assert_eq!(name("lord of the rinks").as_deref(), Some("The Lord of the Rings: The Two Towers"));
         assert_eq!(name("intersteller").as_deref(), Some("Interstellar"));
-        assert_eq!(
-            name("frieren beyond journeys end").as_deref(),
-            Some("Frieren: Beyond Journey's End")
-        );
+        assert_eq!(name("frieren beyond journeys end").as_deref(), Some("Frieren: Beyond Journey's End"));
         assert_eq!(name("the office"), None);
         assert_eq!(name("zebra"), None);
         assert!(fuzzy_match("dune", &lib).is_some_and(|(_, s)| (s - 1.0).abs() < 1e-6));
@@ -707,20 +586,14 @@ mod tests {
             {"DeviceName": "Nokia Streaming Box 8010", "UserName": "Holly"},
         ]);
         let s = sessions.as_array().unwrap();
-        assert_eq!(
-            session_user_of(s, "ugoos-am6, Kodi (CoreELEC)").as_deref(),
-            Some("Holly")
-        );
+        assert_eq!(session_user_of(s, "ugoos-am6, Kodi (CoreELEC)").as_deref(), Some("Holly"));
         assert_eq!(session_user_of(s, "Nokia Streaming Box 8010").as_deref(), Some("Holly"));
         assert_eq!(session_user_of(s, "SHIELD"), None);
     }
 
     #[test]
     fn season_and_episode() {
-        assert_eq!(
-            split_episode("Spy x Family season 2 episode 3"),
-            ("Spy x Family".into(), Some(2), Some(3))
-        );
+        assert_eq!(split_episode("Spy x Family season 2 episode 3"), ("Spy x Family".into(), Some(2), Some(3)));
         assert_eq!(split_episode("frieren episode five"), ("frieren".into(), None, Some(5)));
         assert_eq!(split_episode("Dune: Part Two"), ("Dune: Part Two".into(), None, None));
     }
@@ -731,12 +604,7 @@ mod tests {
     #[ignore = "needs a Jellyfin server"]
     async fn live_server() {
         let env = |k: &str| std::env::var(k).unwrap_or_default();
-        let jf = Jellyfin::new(JellyfinConfig {
-            url: env("JELLYFIN_URL"),
-            api_key: env("JELLYFIN_API_KEY"),
-            user: env("JELLYFIN_USER"),
-        })
-        .unwrap();
+        let jf = Jellyfin::new(JellyfinConfig { url: env("JELLYFIN_URL"), api_key: env("JELLYFIN_API_KEY"), user: env("JELLYFIN_USER") }).unwrap();
         for q in env("JELLYFIN_TEST_QUERY").split(';') {
             let devices = std::env::var("JELLYFIN_TEST_DEVICES").ok();
             println!("{q:?} -> {:?}", jf.search(q, None, devices.as_deref()).await.unwrap());

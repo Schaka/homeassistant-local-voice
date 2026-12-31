@@ -126,8 +126,7 @@ impl Model {
         // SAFETY: libggml and libllama are the C libraries of the pinned
         // llama.cpp build. The bindings were generated from its headers, and
         // their layouts are checked at compile time.
-        let ggml = unsafe { Ggml::new(dir.join("libggml.so")) }
-            .with_context(|| format!("cannot load {}", dir.join("libggml.so").display()))?;
+        let ggml = unsafe { Ggml::new(dir.join("libggml.so")) }.with_context(|| format!("cannot load {}", dir.join("libggml.so").display()))?;
         // SAFETY: see above.
         let llama = unsafe { Llama::new(lib_llama) }.with_context(|| format!("cannot load {}", lib_llama.display()))?;
         // Before the backend loads: llama_log_set also sets the ggml logger,
@@ -166,20 +165,10 @@ impl Model {
             bail!("llama.cpp could not load {}", model_path.display());
         }
         // SAFETY: model is a valid, loaded model.
-        let (n_embd, encoder_only) = unsafe {
-            (
-                usize::try_from(llama.llama_model_n_embd_out(model)).unwrap_or(0),
-                llama.llama_model_has_encoder(model) && !llama.llama_model_has_decoder(model),
-            )
-        };
+        let (n_embd, encoder_only) =
+            unsafe { (usize::try_from(llama.llama_model_n_embd_out(model)).unwrap_or(0), llama.llama_model_has_encoder(model) && !llama.llama_model_has_decoder(model)) };
         tracing::info!("embedder: {} loaded, {n_embd} dimensions", model_path.display());
-        Ok(Arc::new(Self {
-            llama,
-            _ggml: ggml,
-            model,
-            n_embd,
-            encoder_only,
-        }))
+        Ok(Arc::new(Self { llama, _ggml: ggml, model, n_embd, encoder_only }))
     }
 }
 
@@ -231,12 +220,7 @@ impl EmbedContext {
         }
         // SAFETY: ctx is valid.
         let n_ctx = unsafe { llama.llama_n_ctx(ctx) } as usize;
-        Ok(Self {
-            model,
-            ctx: Mutex::new(Ctx(ctx)),
-            n_ctx,
-            dims,
-        })
+        Ok(Self { model, ctx: Mutex::new(Ctx(ctx)), n_ctx, dims })
     }
 
     fn tokenize(&self, text: &str) -> Result<Vec<sys::llama_token>> {
@@ -246,31 +230,11 @@ impl EmbedContext {
         let len = i32::try_from(text.len()).context("text too long")?;
         let mut tokens = vec![0; text.len() + 8];
         // SAFETY: tokens has room for `tokens.len()` entries.
-        let mut n = unsafe {
-            llama.llama_tokenize(
-                vocab,
-                text.as_ptr().cast(),
-                len,
-                tokens.as_mut_ptr(),
-                tokens.len() as i32,
-                true,
-                false,
-            )
-        };
+        let mut n = unsafe { llama.llama_tokenize(vocab, text.as_ptr().cast(), len, tokens.as_mut_ptr(), tokens.len() as i32, true, false) };
         if n < 0 {
             tokens.resize(n.unsigned_abs() as usize, 0);
             // SAFETY: as above, with the size that llama.cpp asked for.
-            n = unsafe {
-                llama.llama_tokenize(
-                    vocab,
-                    text.as_ptr().cast(),
-                    len,
-                    tokens.as_mut_ptr(),
-                    tokens.len() as i32,
-                    true,
-                    false,
-                )
-            };
+            n = unsafe { llama.llama_tokenize(vocab, text.as_ptr().cast(), len, tokens.as_mut_ptr(), tokens.len() as i32, true, false) };
             if n < 0 {
                 bail!("tokenize failed");
             }
@@ -300,11 +264,7 @@ impl EmbedContext {
             }
             batch.n_tokens = n as i32;
             llama.llama_memory_clear(llama.llama_get_memory(ctx.0), true);
-            let rc = if self.model.encoder_only {
-                llama.llama_encode(ctx.0, batch)
-            } else {
-                llama.llama_decode(ctx.0, batch)
-            };
+            let rc = if self.model.encoder_only { llama.llama_encode(ctx.0, batch) } else { llama.llama_decode(ctx.0, batch) };
             llama.llama_batch_free(batch);
             if rc != 0 {
                 bail!("llama.cpp embedding failed ({rc})");
@@ -375,14 +335,8 @@ mod tests {
         let model = Model::load(&lib, Path::new(&std::env::var("EMBED_TEST_MODEL").unwrap())).unwrap();
         let ctx = EmbedContext::new(model, 512, 4, 768).unwrap();
         let docs = [
-            document_text(
-                "Spy x Family",
-                "Series. Anime, Comedy. A spy, an assassin and a telepath form a fake family.",
-            ),
-            document_text(
-                "Dune",
-                "Movie. Science Fiction. Paul Atreides on the desert planet Arrakis with giant sandworms.",
-            ),
+            document_text("Spy x Family", "Series. Anime, Comedy. A spy, an assassin and a telepath form a fake family."),
+            document_text("Dune", "Movie. Science Fiction. Paul Atreides on the desert planet Arrakis with giant sandworms."),
         ];
         let start = std::time::Instant::now();
         let d = ctx.embed(&docs).unwrap();
@@ -409,21 +363,14 @@ mod bench {
     fn bench_embed() {
         let lib = PathBuf::from(std::env::var("EMBED_TEST_LIB").unwrap());
         let model = Model::load(&lib, Path::new(&std::env::var("EMBED_TEST_MODEL").unwrap())).unwrap();
-        let text = document_text(
-            "Some Movie",
-            &"A long plot summary with many words about people and places and events. ".repeat(10),
-        );
+        let text = document_text("Some Movie", &"A long plot summary with many words about people and places and events. ".repeat(10));
         for threads in [1, 2, 4, 8] {
             let ctx = EmbedContext::new(model.clone(), 512, threads, 512).unwrap();
             let docs = vec![text.clone(); 20];
             let t = std::time::Instant::now();
             ctx.embed(&docs).unwrap();
             let per = t.elapsed().as_secs_f64() / 20.0;
-            println!(
-                "threads {threads}: {:.0} ms per document ({} tokens)",
-                per * 1000.0,
-                ctx.tokenize(&text).unwrap().len()
-            );
+            println!("threads {threads}: {:.0} ms per document ({} tokens)", per * 1000.0, ctx.tokenize(&text).unwrap().len());
         }
     }
 }

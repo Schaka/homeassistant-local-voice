@@ -40,11 +40,7 @@ use serde_json::{Value, json};
 /// The patterns of `LLM_DEFER_TOOLS=on`: the timer intents, the media player
 /// controls and the broadcast of Home Assistant. Home Assistant answers most
 /// such sentences with its local intents before the LLM sees them.
-pub const DEFAULT_PATTERNS: &[&str] = &[
-    "intent__Hass*Timer*",
-    "media_player__Hass*",
-    "assist_satellite__HassBroadcast",
-];
+pub const DEFAULT_PATTERNS: &[&str] = &["intent__Hass*Timer*", "media_player__Hass*", "assist_satellite__HassBroadcast"];
 
 /// The name of the search tool that the proxy answers. Liquid AI recommends it.
 pub const SEARCH_TOOL: &str = "search_tools";
@@ -59,10 +55,8 @@ const MAX_RESULTS: usize = 5;
 const KEPT_STEPS: usize = 64;
 
 /// Words of a search query that match no tool on their own.
-const STOP_WORDS: &[&str] = &[
-    "the", "and", "for", "with", "this", "that", "tool", "tools", "please", "can", "you", "set", "make", "turn", "get",
-    "all", "from", "into", "current", "some",
-];
+const STOP_WORDS: &[&str] =
+    &["the", "and", "for", "with", "this", "that", "tool", "tools", "please", "can", "you", "set", "make", "turn", "get", "all", "from", "into", "current", "some"];
 
 /// Spoken words and the word of the tool descriptions that they mean.
 const SYNONYMS: &[(&str, &str)] = &[
@@ -119,16 +113,10 @@ impl Prepared {
     /// The messages of one search step: the assistant message with the calls
     /// and the results that the proxy found.
     pub fn answer(&self, calls: &[ToolCall]) -> Vec<Value> {
-        let tool_calls: Vec<Value> = calls
-            .iter()
-            .map(|c| json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}}))
-            .collect();
+        let tool_calls: Vec<Value> = calls.iter().map(|c| json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}})).collect();
         let mut step = vec![json!({"role": "assistant", "content": "", "tool_calls": tool_calls})];
         for call in calls {
-            let query = serde_json::from_str::<Value>(&call.arguments)
-                .ok()
-                .and_then(|v| v["query"].as_str().map(str::to_owned))
-                .unwrap_or_default();
+            let query = serde_json::from_str::<Value>(&call.arguments).ok().and_then(|v| v["query"].as_str().map(str::to_owned)).unwrap_or_default();
             let found = search(&query, &self.deferred);
             tracing::info!("search_tools \"{query}\" -> {} tools", found.len());
             step.push(json!({"role": "tool", "tool_call_id": call.id, "content": result_text(&found)}));
@@ -157,10 +145,7 @@ struct Steps {
 
 impl Deferral {
     pub fn new(patterns: Vec<String>) -> Self {
-        Self {
-            patterns: Arc::new(patterns),
-            steps: Arc::default(),
-        }
+        Self { patterns: Arc::new(patterns), steps: Arc::default() }
     }
 
     /// Rewrites one chat request. `None` if it has no tool that matches a
@@ -185,11 +170,7 @@ impl Deferral {
             return None;
         }
         tools.push(search_tool());
-        let kwargs = v
-            .as_object_mut()?
-            .entry("chat_template_kwargs")
-            .or_insert_with(|| json!({}))
-            .as_object_mut()?;
+        let kwargs = v.as_object_mut()?.entry("chat_template_kwargs").or_insert_with(|| json!({})).as_object_mut()?;
         kwargs.insert("deferred_tools".into(), json!(names));
         let messages = v.get_mut("messages")?.as_array_mut()?;
         if let Some(system) = messages.iter_mut().find(|m| m["role"] == "system")
@@ -232,11 +213,7 @@ impl Deferral {
             let step = (messages[i]["role"] == "assistant")
                 .then(|| messages[i]["tool_calls"].as_array())
                 .flatten()
-                .and_then(|calls| {
-                    calls
-                        .iter()
-                        .find_map(|c| c["id"].as_str().and_then(|id| steps.by_call.get(id)))
-                })
+                .and_then(|calls| calls.iter().find_map(|c| c["id"].as_str().and_then(|id| steps.by_call.get(id))))
                 .cloned();
             match step {
                 Some(step) => {
@@ -265,11 +242,7 @@ fn search_tool() -> Value {
 fn hint(deferred: &[Value]) -> String {
     let mut seen = Vec::new();
     for f in deferred {
-        let d = f["description"]
-            .as_str()
-            .unwrap_or_default()
-            .trim()
-            .trim_end_matches('.');
+        let d = f["description"].as_str().unwrap_or_default().trim().trim_end_matches('.');
         if !d.is_empty() && !seen.iter().any(|s: &String| s.eq_ignore_ascii_case(d)) {
             seen.push(d.to_lowercase());
         }
@@ -296,10 +269,7 @@ fn without_names(text: &str, names: &[String]) -> String {
             if close <= open {
                 return line.to_owned();
             }
-            let kept: Vec<&str> = rest[open + 2..close]
-                .split(", ")
-                .filter(|n| !names.iter().any(|d| d == n.trim()))
-                .collect();
+            let kept: Vec<&str> = rest[open + 2..close].split(", ").filter(|n| !names.iter().any(|d| d == n.trim())).collect();
             format!("{MARK}{} ({}{}", &rest[..open], kept.join(", "), &rest[close..])
         })
         .collect()
@@ -374,11 +344,7 @@ fn search<'a>(query: &str, deferred: &'a [Value]) -> Vec<&'a Value> {
         .iter()
         .enumerate()
         .filter_map(|(i, f)| {
-            let text = format!(
-                "{} {}",
-                f["name"].as_str().unwrap_or_default(),
-                f["description"].as_str().unwrap_or_default()
-            );
+            let text = format!("{} {}", f["name"].as_str().unwrap_or_default(), f["description"].as_str().unwrap_or_default());
             let tool: Vec<String> = words(&text).iter().map(|w| stem(w).to_owned()).collect();
             let score = stems.iter().filter(|s| tool.contains(s)).count();
             (score > 0).then_some((score, i, f))
@@ -415,11 +381,7 @@ fn result_text(found: &[&Value]) -> String {
         })
         .collect();
     let noun = if found.len() == 1 { "tool" } else { "tools" };
-    format!(
-        "Found {} {noun}.\n<additional_tools>\n{}\n</additional_tools>",
-        found.len(),
-        defs.join("\n")
-    )
+    format!("Found {} {noun}.\n<additional_tools>\n{}\n</additional_tools>", found.len(), defs.join("\n"))
 }
 
 /// JSON with ", " between items and ": " after keys, like `tojson` of the template.
@@ -483,14 +445,8 @@ mod tests {
         assert!(!glob("intent__Hass*Timer*", "intent__HassTurnOn"));
         assert!(glob("media_player__Hass*", "media_player__HassSetVolume"));
         assert!(!glob("media_player__Hass*", "media_player__play_media"));
-        assert!(glob(
-            "assist_satellite__HassBroadcast",
-            "assist_satellite__HassBroadcast"
-        ));
-        assert!(!glob(
-            "assist_satellite__HassBroadcast",
-            "assist_satellite__HassBroadcastX"
-        ));
+        assert!(glob("assist_satellite__HassBroadcast", "assist_satellite__HassBroadcast"));
+        assert!(!glob("assist_satellite__HassBroadcast", "assist_satellite__HassBroadcastX"));
         assert!(glob("*", "anything"));
     }
 
@@ -499,27 +455,12 @@ mod tests {
         let p = deferral().prepare(&request()).expect("two tools match");
         let tools = p.body["tools"].as_array().unwrap();
         let names: Vec<&str> = tools.iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
-        assert_eq!(
-            names,
-            [
-                "intent__HassTurnOn",
-                "intent__HassStartTimer",
-                "media_player__HassMediaPause",
-                "todo__get_items",
-                SEARCH_TOOL
-            ]
-        );
+        assert_eq!(names, ["intent__HassTurnOn", "intent__HassStartTimer", "media_player__HassMediaPause", "todo__get_items", SEARCH_TOOL]);
         let deferred: Vec<bool> = tools.iter().map(|t| t["defer_loading"] == true).collect();
         assert_eq!(deferred, [false, true, true, false, false]);
-        assert_eq!(
-            p.body["chat_template_kwargs"]["deferred_tools"],
-            json!(["intent__HassStartTimer", "media_player__HassMediaPause"])
-        );
+        assert_eq!(p.body["chat_template_kwargs"]["deferred_tools"], json!(["intent__HassStartTimer", "media_player__HassMediaPause"]));
         let system = p.body["messages"][0]["content"].as_str().unwrap();
-        assert!(
-            system.contains("tools from \"assist\" (intent__HassTurnOn, todo__get_items):\nYou ARE equipped."),
-            "{system}"
-        );
+        assert!(system.contains("tools from \"assist\" (intent__HassTurnOn, todo__get_items):\nYou ARE equipped."), "{system}");
         assert!(
             system.ends_with(
                 "More tools are in a catalog. They do this: starts a new timer; pauses a media player. If none of \
@@ -546,25 +487,14 @@ mod tests {
             ("media_player__HassMediaPause", "Pauses a media player"),
             ("media_player__HassMediaUnpause", "Resumes a media player"),
             ("media_player__HassMediaNext", "Skips a media player to the next item"),
-            (
-                "media_player__HassSetVolumeRelative",
-                "Increases or decreases the volume of a media player",
-            ),
+            ("media_player__HassSetVolumeRelative", "Increases or decreases the volume of a media player"),
             ("intent__HassStartTimer", "Starts a new timer"),
-            (
-                "assist_satellite__HassBroadcast",
-                "Broadcast a message through the home",
-            ),
+            ("assist_satellite__HassBroadcast", "Broadcast a message through the home"),
         ]
         .iter()
         .map(|(n, d)| tool(n, d)["function"].clone())
         .collect();
-        let names = |q: &str| -> Vec<String> {
-            search(q, &defs)
-                .iter()
-                .map(|f| f["name"].as_str().unwrap().split("__").nth(1).unwrap().to_owned())
-                .collect()
-        };
+        let names = |q: &str| -> Vec<String> { search(q, &defs).iter().map(|f| f["name"].as_str().unwrap().split("__").nth(1).unwrap().to_owned()).collect() };
         assert_eq!(names("pause music")[0], "HassMediaPause");
         assert_eq!(names("skip this song")[0], "HassMediaNext");
         assert_eq!(names("louder")[0], "HassSetVolumeRelative");
@@ -592,27 +522,16 @@ mod tests {
     fn a_search_step_comes_back_before_the_call_that_followed_it() {
         let d = deferral();
         let p = d.prepare(&request()).unwrap();
-        let search = ToolCall {
-            id: "s1".into(),
-            name: SEARCH_TOOL.into(),
-            arguments: r#"{"query":"pause music"}"#.into(),
-        };
+        let search = ToolCall { id: "s1".into(), name: SEARCH_TOOL.into(), arguments: r#"{"query":"pause music"}"#.into() };
         assert!(only_searches(std::slice::from_ref(&search)));
         let step = p.answer(std::slice::from_ref(&search));
         assert_eq!(step.len(), 2);
         assert_eq!(step[0]["tool_calls"][0]["function"]["name"], SEARCH_TOOL);
         assert_eq!(step[1]["tool_call_id"], "s1");
         let text = step[1]["content"].as_str().unwrap();
-        assert!(
-            text.starts_with("Found 1 tool.\n<additional_tools>\n{\"name\": \"media_player__HassMediaPause\""),
-            "{text}"
-        );
+        assert!(text.starts_with("Found 1 tool.\n<additional_tools>\n{\"name\": \"media_player__HassMediaPause\""), "{text}");
 
-        let pause = ToolCall {
-            id: "c2".into(),
-            name: "media_player__HassMediaPause".into(),
-            arguments: "{}".into(),
-        };
+        let pause = ToolCall { id: "c2".into(), name: "media_player__HassMediaPause".into(), arguments: "{}".into() };
         assert!(!only_searches(&[search, pause.clone()]));
         d.remember(std::slice::from_ref(&pause), &step);
 
@@ -623,12 +542,7 @@ mod tests {
             {"id": "c2", "type": "function", "function": {"name": "media_player__HassMediaPause", "arguments": "{}"}}]}));
         messages.push(json!({"role": "tool", "tool_call_id": "c2", "content": "{\"success\": true}"}));
         let p = d.prepare(&serde_json::to_vec(&next).unwrap()).unwrap();
-        let roles: Vec<&str> = p.body["messages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|m| m["role"].as_str().unwrap())
-            .collect();
+        let roles: Vec<&str> = p.body["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect();
         assert_eq!(roles, ["system", "user", "assistant", "tool", "assistant", "tool"]);
         assert_eq!(p.body["messages"][3]["tool_call_id"], "s1");
         assert_eq!(p.body["messages"][4]["tool_calls"][0]["id"], "c2");
@@ -639,10 +553,7 @@ mod tests {
         let d = deferral();
         let step = [json!({"role": "tool"})];
         for i in 0..KEPT_STEPS + 10 {
-            let call = ToolCall {
-                id: format!("c{i}"),
-                ..ToolCall::default()
-            };
+            let call = ToolCall { id: format!("c{i}"), ..ToolCall::default() };
             d.remember(&[call], &step);
         }
         let steps = d.steps.lock().unwrap();

@@ -277,16 +277,7 @@ impl LlmConfig {
             crate::llm::engine::EngineKind::LlamaCpp => String::new(),
             crate::llm::engine::EngineKind::Ik => "-ik".to_owned(),
         };
-        format!("{}-{}{tag}.slot", self.model_name, self.ctx.label())
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect()
+        format!("{}-{}{tag}.slot", self.model_name, self.ctx.label()).chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect()
     }
 }
 
@@ -308,10 +299,7 @@ pub struct JellyfinConfig {
 // The API key stays out of debug output.
 impl std::fmt::Debug for JellyfinConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("JellyfinConfig")
-            .field("url", &self.url)
-            .field("user", &self.user)
-            .finish_non_exhaustive()
+        f.debug_struct("JellyfinConfig").field("url", &self.url).field("user", &self.user).finish_non_exhaustive()
     }
 }
 
@@ -365,21 +353,11 @@ fn var_or(name: &str, default: &str) -> String {
 fn defer_tools_from_env(family: Family) -> Result<Vec<String>> {
     let patterns: Vec<String> = match var("LLM_DEFER_TOOLS").as_deref() {
         None | Some("off") => return Ok(vec![]),
-        Some("on") => crate::llm::defer::DEFAULT_PATTERNS
-            .iter()
-            .map(|p| (*p).to_owned())
-            .collect(),
-        Some(list) => list
-            .split(',')
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .map(str::to_owned)
-            .collect(),
+        Some("on") => crate::llm::defer::DEFAULT_PATTERNS.iter().map(|p| (*p).to_owned()).collect(),
+        Some(list) => list.split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned).collect(),
     };
     if patterns.iter().any(|p| p.contains(char::is_whitespace)) {
-        bail!(
-            "LLM_DEFER_TOOLS has a pattern with a space (expected off, on or tool name patterns separated by commas)"
-        );
+        bail!("LLM_DEFER_TOOLS has a pattern with a space (expected off, on or tool name patterns separated by commas)");
     }
     if family != Family::Lfm3 {
         tracing::warn!("LLM_DEFER_TOOLS works only with LLM_FAMILY=lfm3, every tool stays in the prompt");
@@ -423,15 +401,12 @@ pub fn model_name_from_repo(repo: &str) -> String {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let bind: IpAddr = var_or("BIND_ADDRESS", "0.0.0.0")
-            .parse()
-            .context("invalid BIND_ADDRESS")?;
+        let bind: IpAddr = var_or("BIND_ADDRESS", "0.0.0.0").parse().context("invalid BIND_ADDRESS")?;
         let listen = SocketAddr::new(bind, parse_num("PORT", 10300u16)?);
 
         let stt = SttConfig {
             lib: PathBuf::from(var_or("STT_LIB", "/usr/lib/libparakeet.so")),
-            model: PathBuf::from(var_or("STT_DIR", "/models/stt"))
-                .join(var_or("STT_MODEL_FILENAME", "parakeet-ctc-0.6b-q8_0.gguf")),
+            model: PathBuf::from(var_or("STT_DIR", "/models/stt")).join(var_or("STT_MODEL_FILENAME", "parakeet-ctc-0.6b-q8_0.gguf")),
             model_name: var_or("STT_MODEL_NAME", "parakeet-ctc-0.6b"),
             device: var("PARAKEET_DEVICE"),
             debug_dir: var("STT_DEBUG_DIR").map(PathBuf::from),
@@ -445,16 +420,10 @@ impl Config {
             model_id: var_or("TTS_MODEL_ID", "pocket-tts"),
             language: var_or("TTS_LANGUAGE", "english"),
             voice_id: var_or("TTS_VOICE_ID", "alba"),
-            languages_bcp: var_or("TTS_LANGUAGES_BCP", "en")
-                .split(',')
-                .map(|l| l.trim().to_owned())
-                .filter(|l| !l.is_empty())
-                .collect(),
+            languages_bcp: var_or("TTS_LANGUAGES_BCP", "en").split(',').map(|l| l.trim().to_owned()).filter(|l| !l.is_empty()).collect(),
             backend: TtsBackend::parse(&var_or("TTS_BACKEND", "auto"))?,
             vk_device: parse_num("VK_DEVICE", 0)?,
-            threads: var("TTS_THREADS")
-                .map(|v| v.parse().map_err(|e| anyhow::anyhow!("invalid TTS_THREADS={v}: {e}")))
-                .transpose()?,
+            threads: var("TTS_THREADS").map(|v| v.parse().map_err(|e| anyhow::anyhow!("invalid TTS_THREADS={v}: {e}"))).transpose()?,
             internal_port: 8100,
         };
 
@@ -507,9 +476,7 @@ impl Config {
         };
         let family = match var("LLM_FAMILY") {
             Some(f) => Family::parse(&f)?,
-            None => Family::detect(&detect_from).with_context(|| {
-                format!("set LLM_FAMILY (ling3, minicpm5, lfm3, qwen35 or granite4) for {detect_from}")
-            })?,
+            None => Family::detect(&detect_from).with_context(|| format!("set LLM_FAMILY (ling3, minicpm5, lfm3, qwen35 or granite4) for {detect_from}"))?,
         };
         // a Home Assistant prompt with all tools has 4,500 to 8,000 tokens, so 16k leaves room for a conversation
         let ctx = Ctx::parse(&var_or("LLM_CTX", "16k"))?;
@@ -532,13 +499,10 @@ impl Config {
             gpu_layers: var_or("LLM_GPU_LAYERS", "auto"),
             ctx,
             reasoning,
-            reasoning_budget: var("LLM_REASONING_BUDGET")
-                .unwrap_or_else(|| family.default_reasoning_budget().to_owned()),
+            reasoning_budget: var("LLM_REASONING_BUDGET").unwrap_or_else(|| family.default_reasoning_budget().to_owned()),
             max_tokens: parse_num("LLM_MAX_TOKENS", 1024u32)?,
             api_key: var("LLM_API_KEY"),
-            extra_args: var("LLM_EXTRA_ARGS")
-                .map(|a| a.split_whitespace().map(str::to_owned).collect())
-                .unwrap_or_default(),
+            extra_args: var("LLM_EXTRA_ARGS").map(|a| a.split_whitespace().map(str::to_owned).collect()).unwrap_or_default(),
             slot_cache: on_off("LLM_SLOT_CACHE", true)?,
             template_fix: on_off("LLM_TEMPLATE_FIX", true)?,
             retry_empty: on_off("LLM_RETRY_EMPTY", true)?,
@@ -589,18 +553,12 @@ impl Config {
         Ok(Some(crate::media::MediaConfig {
             lib_llama: PathBuf::from(var_or("LLAMA_LIB", "/opt/llama.cpp/libllama.so")),
             model: PathBuf::from(var_or("EMBED_MODEL", "/models/llm/embed/embeddinggemma-2-Q8_0.gguf")),
-            model_url: var_or(
-                "EMBED_MODEL_URL",
-                "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf",
-            ),
+            model_url: var_or("EMBED_MODEL_URL", "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf"),
             dims,
             threads: parse_num("EMBED_THREADS", i32::try_from(cores.min(4)).unwrap_or(4))?,
             dir: PathBuf::from(var_or("MEDIA_INDEX_DIR", "/models/llm/media-index")),
             episodes: on_off("MEDIA_INDEX_EPISODES", true)?,
-            gate: crate::media::Gate {
-                min_score: parse_num("MEDIA_MIN_SCORE", gate.min_score)?,
-                min_margin: parse_num("MEDIA_MIN_MARGIN", gate.min_margin)?,
-            },
+            gate: crate::media::Gate { min_score: parse_num("MEDIA_MIN_SCORE", gate.min_score)?, min_margin: parse_num("MEDIA_MIN_MARGIN", gate.min_margin)? },
         }))
     }
 
@@ -622,25 +580,16 @@ mod tests {
 
     #[test]
     fn repo_names() {
-        assert_eq!(
-            model_name_from_repo("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M"),
-            "Ling-3.0-tiny-Q4_K_M"
-        );
+        assert_eq!(model_name_from_repo("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M"), "Ling-3.0-tiny-Q4_K_M");
         assert_eq!(model_name_from_repo("org/Model-GGUF"), "Model");
         assert_eq!(model_name_from_repo("Model"), "Model");
     }
 
     #[test]
     fn family_detection() {
-        assert_eq!(
-            Family::detect("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M"),
-            Some(Family::Ling3)
-        );
+        assert_eq!(Family::detect("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M"), Some(Family::Ling3));
         assert_eq!(Family::detect("MiniCPM5-2B-Q4_K_M.gguf"), Some(Family::Minicpm5));
-        assert_eq!(
-            Family::detect("openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M"),
-            Some(Family::Minicpm5)
-        );
+        assert_eq!(Family::detect("openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M"), Some(Family::Minicpm5));
         assert_eq!(Family::detect("LiquidAI/LFM3-1.7B-GGUF"), Some(Family::Lfm3));
         assert_eq!(Family::detect("Qwen3.5-4B.gguf"), Some(Family::Qwen35));
         assert_eq!(Family::detect("granite-4.0-h-tiny.gguf"), Some(Family::Granite4));
@@ -658,10 +607,7 @@ mod tests {
 
     #[test]
     fn slot_file_is_sanitized() {
-        let cfg = LlmConfig {
-            model_name: "Ling 3/tiny:Q4".into(),
-            ..LlmConfig::for_test()
-        };
+        let cfg = LlmConfig { model_name: "Ling 3/tiny:Q4".into(), ..LlmConfig::for_test() };
         assert_eq!(cfg.slot_file(), "Ling_3_tiny_Q4-64k.slot");
     }
 
@@ -683,9 +629,7 @@ mod tests {
         assert_eq!(d.lib, PathBuf::from("/usr/lib/libweya_nc.so"));
         assert_eq!(d.model, PathBuf::from("/opt/hush/hush-dfnet16k-onnx.tar.gz"));
         assert_eq!(d.atten_lim_db, 30.0);
-        let d = denoise(&[("STT_DENOISE", "hush"), ("STT_DENOISE_ATTEN_DB", "100")])
-            .unwrap()
-            .unwrap();
+        let d = denoise(&[("STT_DENOISE", "hush"), ("STT_DENOISE_ATTEN_DB", "100")]).unwrap().unwrap();
         assert_eq!(d.atten_lim_db, 100.0);
     }
 
@@ -715,13 +659,8 @@ mod tests {
 
     #[test]
     fn defaults_for_a_hugging_face_model() {
-        let c = llm(&[("LLM_HF_REPO", "inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M")])
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            c.source,
-            LlmSource::HfRepo("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M".into())
-        );
+        let c = llm(&[("LLM_HF_REPO", "inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M")]).unwrap().unwrap();
+        assert_eq!(c.source, LlmSource::HfRepo("inclusionAI/Ling-3.0-tiny-GGUF:Q4_K_M".into()));
         assert_eq!(c.model_name, "Ling-3.0-tiny-Q4_K_M");
         assert_eq!(c.family, Family::Ling3);
         assert_eq!(c.server_bin, PathBuf::from("/opt/llama.cpp/llama-server"));
@@ -741,12 +680,7 @@ mod tests {
 
     #[test]
     fn a_model_file_lives_in_the_llm_folder() {
-        let c = llm(&[
-            ("LLM_MODEL_FILENAME", "MiniCPM5-2B-Q4_K_M.gguf"),
-            ("LLM_DIR", "/data/llm"),
-        ])
-        .unwrap()
-        .unwrap();
+        let c = llm(&[("LLM_MODEL_FILENAME", "MiniCPM5-2B-Q4_K_M.gguf"), ("LLM_DIR", "/data/llm")]).unwrap().unwrap();
         assert_eq!(c.source, LlmSource::File("/data/llm/MiniCPM5-2B-Q4_K_M.gguf".into()));
         assert_eq!(c.model_name, "MiniCPM5-2B-Q4_K_M");
         assert_eq!(c.family, Family::Minicpm5);
@@ -757,10 +691,7 @@ mod tests {
 
     #[test]
     fn one_source_only() {
-        let e = err(&[
-            ("LLM_HF_REPO", "a/Ling-3.0-tiny-GGUF"),
-            ("LLM_MODEL_FILENAME", "x.gguf"),
-        ]);
+        let e = err(&[("LLM_HF_REPO", "a/Ling-3.0-tiny-GGUF"), ("LLM_MODEL_FILENAME", "x.gguf")]);
         assert!(e.contains("not both"), "{e}");
     }
 
@@ -768,9 +699,7 @@ mod tests {
     fn the_family_is_detected_or_must_be_set() {
         let e = err(&[("LLM_MODEL_FILENAME", "mystery-7b.gguf")]);
         assert!(e.contains("set LLM_FAMILY") && e.contains("mystery-7b.gguf"), "{e}");
-        let c = llm(&[("LLM_MODEL_FILENAME", "mystery-7b.gguf"), ("LLM_FAMILY", "lfm3")])
-            .unwrap()
-            .unwrap();
+        let c = llm(&[("LLM_MODEL_FILENAME", "mystery-7b.gguf"), ("LLM_FAMILY", "lfm3")]).unwrap().unwrap();
         assert_eq!(c.family, Family::Lfm3);
         assert_eq!(c.reasoning_budget, "64");
         let e = err(&[("LLM_MODEL_FILENAME", "x.gguf"), ("LLM_FAMILY", "llama")]);
@@ -779,13 +708,7 @@ mod tests {
 
     #[test]
     fn context_sizes_and_the_256k_limit() {
-        let ctx = |family: &str, ctx: &str| {
-            llm(&[
-                ("LLM_MODEL_FILENAME", "x.gguf"),
-                ("LLM_FAMILY", family),
-                ("LLM_CTX", ctx),
-            ])
-        };
+        let ctx = |family: &str, ctx: &str| llm(&[("LLM_MODEL_FILENAME", "x.gguf"), ("LLM_FAMILY", family), ("LLM_CTX", ctx)]);
         assert_eq!(ctx("ling3", "256k").unwrap().unwrap().ctx, Ctx::K256);
         assert_eq!(ctx("lfm3", "256k").unwrap().unwrap().ctx, Ctx::K256);
         assert_eq!(ctx("minicpm5", "128k").unwrap().unwrap().ctx, Ctx::K128);
@@ -806,20 +729,9 @@ mod tests {
         assert!(!with(&[("LLM_REASONING", "off")]).unwrap().unwrap().reasoning);
         assert!(with(&[("LLM_REASONING", "on")]).unwrap().unwrap().reasoning);
         assert!(format!("{:#}", with(&[("LLM_REASONING", "maybe")]).unwrap_err()).contains("expected on or off"));
-        assert_eq!(
-            with(&[("LLM_REASONING_BUDGET", "64")])
-                .unwrap()
-                .unwrap()
-                .reasoning_budget,
-            "64"
-        );
+        assert_eq!(with(&[("LLM_REASONING_BUDGET", "64")]).unwrap().unwrap().reasoning_budget, "64");
         // Granite has no thinking mode, whatever the setting says.
-        let g = llm(&[
-            ("LLM_MODEL_FILENAME", "granite-4.0-h-tiny.gguf"),
-            ("LLM_REASONING", "on"),
-        ])
-        .unwrap()
-        .unwrap();
+        let g = llm(&[("LLM_MODEL_FILENAME", "granite-4.0-h-tiny.gguf"), ("LLM_REASONING", "on")]).unwrap().unwrap();
         assert!(!g.reasoning);
     }
 
@@ -833,17 +745,8 @@ mod tests {
         let c = engine(&[]).unwrap().unwrap();
         assert_eq!(c.engine, EngineChoice::Auto);
         assert_eq!(c.ik_bin, PathBuf::from("/opt/ik_llama.cpp/llama-server"));
-        assert_eq!(
-            engine(&[("LLM_ENGINE", "ik")]).unwrap().unwrap().engine,
-            EngineChoice::Ik
-        );
-        assert_eq!(
-            engine(&[("LLM_ENGINE", "llamacpp"), ("IK_LLAMA_SERVER", "/x/ik")])
-                .unwrap()
-                .unwrap()
-                .engine,
-            EngineChoice::LlamaCpp
-        );
+        assert_eq!(engine(&[("LLM_ENGINE", "ik")]).unwrap().unwrap().engine, EngineChoice::Ik);
+        assert_eq!(engine(&[("LLM_ENGINE", "llamacpp"), ("IK_LLAMA_SERVER", "/x/ik")]).unwrap().unwrap().engine, EngineChoice::LlamaCpp);
         let c = engine(&[("IK_LLAMA_SERVER", "/x/ik")]).unwrap().unwrap();
         assert_eq!(c.ik_bin, PathBuf::from("/x/ik"));
         let e = format!("{:#}", engine(&[("LLM_ENGINE", "vllm")]).unwrap_err());
@@ -858,25 +761,15 @@ mod tests {
             llm(&vars)
         };
         assert!(lfm(&[]).unwrap().unwrap().defer_tools.is_empty());
-        assert!(
-            lfm(&[("LLM_DEFER_TOOLS", "off")])
-                .unwrap()
-                .unwrap()
-                .defer_tools
-                .is_empty()
-        );
+        assert!(lfm(&[("LLM_DEFER_TOOLS", "off")]).unwrap().unwrap().defer_tools.is_empty());
         let on = lfm(&[("LLM_DEFER_TOOLS", "on")]).unwrap().unwrap();
         assert_eq!(on.family, Family::Lfm3);
         assert_eq!(on.defer_tools, crate::llm::defer::DEFAULT_PATTERNS);
-        let list = lfm(&[("LLM_DEFER_TOOLS", " intent__*Timer* ,media_player__HassMediaPause,")])
-            .unwrap()
-            .unwrap();
+        let list = lfm(&[("LLM_DEFER_TOOLS", " intent__*Timer* ,media_player__HassMediaPause,")]).unwrap().unwrap();
         assert_eq!(list.defer_tools, ["intent__*Timer*", "media_player__HassMediaPause"]);
         let e = format!("{:#}", lfm(&[("LLM_DEFER_TOOLS", "intent__ Timer")]).unwrap_err());
         assert!(e.contains("LLM_DEFER_TOOLS"), "{e}");
-        let ling = llm(&[("LLM_MODEL_FILENAME", "Ling-3.0-tiny.gguf"), ("LLM_DEFER_TOOLS", "on")])
-            .unwrap()
-            .unwrap();
+        let ling = llm(&[("LLM_MODEL_FILENAME", "Ling-3.0-tiny.gguf"), ("LLM_DEFER_TOOLS", "on")]).unwrap().unwrap();
         assert!(ling.defer_tools.is_empty(), "only the LFM3 template can hide tools");
     }
 
@@ -919,13 +812,7 @@ mod tests {
     #[test]
     fn bad_values_are_errors_that_name_the_variable() {
         let base = [("LLM_MODEL_FILENAME", "Ling-3.0-tiny.gguf")];
-        for (name, value) in [
-            ("LLM_MAX_TOKENS", "many"),
-            ("LLM_SLOT_CACHE", "yes"),
-            ("LLM_TEMPLATE_FIX", "1"),
-            ("LLM_RETRY_EMPTY", "1"),
-            ("LLM_AREA_IN_USER", "1"),
-        ] {
+        for (name, value) in [("LLM_MAX_TOKENS", "many"), ("LLM_SLOT_CACHE", "yes"), ("LLM_TEMPLATE_FIX", "1"), ("LLM_RETRY_EMPTY", "1"), ("LLM_AREA_IN_USER", "1")] {
             let mut v = base.to_vec();
             v.push((name, value));
             let e = format!("{:#}", llm(&v).unwrap_err());

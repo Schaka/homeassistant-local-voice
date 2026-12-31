@@ -90,23 +90,13 @@ async fn remove_with_sidecars(dir: &std::path::Path, file: &str) {
 /// True while the slot runs a request. llama.cpp says `is_processing`,
 /// ik_llama.cpp says `state` (0 is idle).
 fn is_processing(slot: &Value) -> bool {
-    slot["is_processing"]
-        .as_bool()
-        .or_else(|| slot["state"].as_i64().map(|s| s != 0))
-        .unwrap_or(false)
+    slot["is_processing"].as_bool().or_else(|| slot["state"].as_i64().map(|s| s != 0)).unwrap_or(false)
 }
 
 /// The tokens in the slot. ik_llama.cpp does not count them, so about four
 /// characters of its `prompt` text make one token.
 fn prompt_tokens(slot: &Value) -> i64 {
-    slot["n_prompt_tokens"]
-        .as_i64()
-        .or_else(|| {
-            slot["prompt"]
-                .as_str()
-                .map(|p| i64::try_from(p.chars().count() / 4).unwrap_or(i64::MAX))
-        })
-        .unwrap_or(0)
+    slot["n_prompt_tokens"].as_i64().or_else(|| slot["prompt"].as_str().map(|p| i64::try_from(p.chars().count() / 4).unwrap_or(i64::MAX))).unwrap_or(0)
 }
 
 impl SlotCache {
@@ -161,9 +151,7 @@ impl SlotCache {
     }
 
     async fn healthy(&self) -> bool {
-        self.call("/health", None, Duration::from_secs(10))
-            .await
-            .is_ok_and(|v| v["status"] == "ok")
+        self.call("/health", None, Duration::from_secs(10)).await.is_ok_and(|v| v["status"] == "ok")
     }
 
     /// The most recently used slot with an Assist-sized prompt, or None while
@@ -189,30 +177,16 @@ impl SlotCache {
     /// True while any slot processes a request.
     async fn busy(&self) -> Result<bool> {
         let slots = self.call("/slots", None, Duration::from_secs(10)).await?;
-        Ok(slots
-            .as_array()
-            .context("/slots is not a list")?
-            .iter()
-            .any(is_processing))
+        Ok(slots.as_array().context("/slots is not a list")?.iter().any(is_processing))
     }
 
     async fn save(&self, slot: &Value) -> Result<Option<i64>> {
         let id = slot["id"].as_i64().context("slot without id")?;
         let file = self.file();
         let tmp = format!("{file}.tmp");
-        let res = self
-            .call(
-                &format!("/slots/{id}?action=save"),
-                Some(json!({"filename": tmp})),
-                Duration::from_secs(120),
-            )
-            .await?;
+        let res = self.call(&format!("/slots/{id}?action=save"), Some(json!({"filename": tmp})), Duration::from_secs(120)).await?;
         move_with_sidecars(&self.dir, &tmp, &file).await?;
-        tracing::info!(
-            "prompt cache: saved slot {id}, {} tokens, {:.0} ms",
-            res["n_saved"],
-            res["timings"]["save_ms"].as_f64().unwrap_or(0.0)
-        );
+        tracing::info!("prompt cache: saved slot {id}, {} tokens, {:.0} ms", res["n_saved"], res["timings"]["save_ms"].as_f64().unwrap_or(0.0));
         Ok(slot["id_task"].as_i64())
     }
 
@@ -232,19 +206,11 @@ impl SlotCache {
             )
             .await
         {
-            Ok(res) => tracing::info!(
-                "prompt cache: restored {} tokens into slot 0, {:.0} ms",
-                res["n_restored"],
-                res["timings"]["restore_ms"].as_f64().unwrap_or(0.0)
-            ),
+            Ok(res) => tracing::info!("prompt cache: restored {} tokens into slot 0, {:.0} ms", res["n_restored"], res["timings"]["restore_ms"].as_f64().unwrap_or(0.0)),
             // The engine stopped during the restore, for example at a
             // restart. That says nothing about the file, and the next start
             // restores it.
-            Err(err)
-                if err
-                    .downcast_ref::<reqwest::Error>()
-                    .is_some_and(|e| !e.is_timeout() && !e.is_status()) =>
-            {
+            Err(err) if err.downcast_ref::<reqwest::Error>().is_some_and(|e| !e.is_timeout() && !e.is_status()) => {
                 tracing::warn!("prompt cache: restore failed ({err}), keeping {file}");
             }
             Err(err) => {
@@ -339,20 +305,8 @@ mod tests {
         fake.set_save_dir(dir.path().to_path_buf());
         let port = fake.spawn().await;
         let starts = Arc::new(AtomicU64::new(0));
-        let cache = SlotCache::new(
-            port,
-            dir.path().into(),
-            "m.slot".into(),
-            starts.clone(),
-            Duration::from_millis(20),
-        )
-        .unwrap();
-        Rig {
-            fake,
-            cache,
-            dir,
-            starts,
-        }
+        let cache = SlotCache::new(port, dir.path().into(), "m.slot".into(), starts.clone(), Duration::from_millis(20)).unwrap();
+        Rig { fake, cache, dir, starts }
     }
 
     async fn settle() {
@@ -429,10 +383,7 @@ mod tests {
         settle().await;
         let calls = r.fake.seen_with("/slots/0?action=restore");
         assert_eq!(calls.len(), 1);
-        assert_eq!(
-            serde_json::from_slice::<Value>(&calls[0].body).unwrap()["filename"],
-            "m.slot"
-        );
+        assert_eq!(serde_json::from_slice::<Value>(&calls[0].body).unwrap()["filename"], "m.slot");
         settle().await;
         assert_eq!(r.fake.seen_with("/slots/0?action=restore").len(), 1, "once per start");
         // A real restart restores again.
@@ -550,14 +501,7 @@ mod tests {
         assert!(!busy(LLAMACPP_SLOTS_IDLE));
         assert!(!busy(IK_SLOTS_IDLE));
         assert!(busy(IK_SLOTS_BUSY));
-        assert!(
-            serde_json::from_str::<Value>(LLAMACPP_SLOTS_BUSY)
-                .unwrap()
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(is_processing)
-        );
+        assert!(serde_json::from_str::<Value>(LLAMACPP_SLOTS_BUSY).unwrap().as_array().unwrap().iter().any(is_processing));
         assert!(!is_processing(&json!({})), "no field: idle");
     }
 
@@ -565,11 +509,7 @@ mod tests {
     fn the_tokens_of_a_slot_are_counted_or_estimated() {
         assert_eq!(prompt_tokens(&json!({"n_prompt_tokens": 318})), 318);
         assert_eq!(prompt_tokens(&json!({"prompt": "x".repeat(4000)})), 1000);
-        assert_eq!(
-            prompt_tokens(&json!({"prompt": "é".repeat(400)})),
-            100,
-            "characters, not bytes"
-        );
+        assert_eq!(prompt_tokens(&json!({"prompt": "é".repeat(400)})), 100, "characters, not bytes");
         assert_eq!(prompt_tokens(&json!({})), 0);
     }
 
@@ -577,10 +517,7 @@ mod tests {
     async fn the_slot_of_ik_is_picked_and_a_busy_one_blocks() {
         let r = rig().await;
         r.fake.set_slots(IK_SLOTS_IDLE);
-        assert!(
-            r.cache.pick_slot().await.unwrap().is_none(),
-            "a short prompt is a side request"
-        );
+        assert!(r.cache.pick_slot().await.unwrap().is_none(), "a short prompt is a side request");
         r.fake.set_slots(&ik_slots(20_000, 9));
         let slot = r.cache.pick_slot().await.unwrap().expect("an Assist slot");
         assert_eq!((slot["id"].as_i64(), slot["id_task"].as_i64()), (Some(0), Some(9)));
@@ -611,10 +548,7 @@ mod tests {
         settle().await;
         let calls = r.fake.seen_with("/slots/0?action=restore");
         assert_eq!(calls.len(), 1);
-        assert_eq!(
-            serde_json::from_slice::<Value>(&calls[0].body).unwrap()["filename"],
-            "m-ik.slot"
-        );
+        assert_eq!(serde_json::from_slice::<Value>(&calls[0].body).unwrap()["filename"], "m-ik.slot");
         cancel.cancel();
     }
 
@@ -634,10 +568,7 @@ mod tests {
     }
 
     fn names(dir: &std::path::Path) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_str().unwrap().to_owned())
-            .collect();
+        let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_str().unwrap().to_owned()).collect();
         v.sort();
         v
     }
@@ -648,11 +579,7 @@ mod tests {
         r.fake.set_sidecars(true);
         r.fake.set_slots(&idle_slots(5000, 7));
         r.cache.save_now().await;
-        assert_eq!(
-            names(r.dir.path()),
-            ["m.slot", "m.slot.checkpoints", "m.slot.tokens.json"],
-            "no file keeps the temporary name"
-        );
+        assert_eq!(names(r.dir.path()), ["m.slot", "m.slot.checkpoints", "m.slot.tokens.json"], "no file keeps the temporary name");
         // A second save replaces them.
         r.fake.set_slots(&idle_slots(5000, 8));
         r.cache.save_now().await;

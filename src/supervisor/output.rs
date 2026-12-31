@@ -30,22 +30,8 @@ const TAIL_LINE_CHARS: usize = 500;
 /// Words of a line that reports a problem, in lower case. The engines use
 /// different formats and levels, so the words decide, not a level prefix.
 /// `err [` and `warn [` are the level prefixes of ik_llama.cpp.
-const PROBLEM_WORDS: &[&str] = &[
-    "error",
-    "err [",
-    "fail",
-    "fatal",
-    "abort",
-    "assert",
-    "exception",
-    "panic",
-    "segmentation fault",
-    "core dumped",
-    "terminate called",
-    "out of memory",
-    "device lost",
-    "warn",
-];
+const PROBLEM_WORDS: &[&str] =
+    &["error", "err [", "fail", "fatal", "abort", "assert", "exception", "panic", "segmentation fault", "core dumped", "terminate called", "out of memory", "device lost", "warn"];
 
 /// Words of the timing lines of a request, in lower case.
 const TIMING_WORDS: &[&str] = &["eval time", "total time"];
@@ -87,12 +73,7 @@ impl Tail {
 
     /// Logs the kept lines as warnings and empties the tail.
     pub fn report(&self, name: &str) {
-        let lines: Vec<String> = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .drain(..)
-            .collect();
+        let lines: Vec<String> = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain(..).collect();
         if lines.is_empty() {
             return;
         }
@@ -202,12 +183,7 @@ mod tests {
         let (mut write, read) = tokio::io::duplex(64);
         let tail = Tail::default();
         let task = forward("test".into(), read, tail.clone());
-        tokio::io::AsyncWriteExt::write_all(
-            &mut write,
-            b"loading\r\n\nerror: boom\nprompt eval time = 1 ms\nlast without newline",
-        )
-        .await
-        .unwrap();
+        tokio::io::AsyncWriteExt::write_all(&mut write, b"loading\r\n\nerror: boom\nprompt eval time = 1 ms\nlast without newline").await.unwrap();
         drop(write);
         task.await.unwrap();
         let lines: Vec<String> = tail.0.lock().unwrap().iter().cloned().collect();

@@ -60,11 +60,7 @@ unsafe impl Sync for Hush {}
 
 fn symbol<T: Copy>(lib: &Library, name: &str) -> Result<T> {
     // SAFETY: the type T matches the C declaration in Hush's weya_nc.h.
-    unsafe {
-        lib.get::<T>(name.as_bytes())
-            .map(|s| *s)
-            .with_context(|| format!("libweya_nc: missing symbol {name}"))
-    }
+    unsafe { lib.get::<T>(name.as_bytes()).map(|s| *s).with_context(|| format!("libweya_nc: missing symbol {name}")) }
 }
 
 impl Hush {
@@ -89,28 +85,12 @@ impl Hush {
         // SAFETY: path is a valid NUL-terminated string that outlives the call.
         let model = unsafe { model_load(path.as_ptr()) };
         if model.is_null() {
-            bail!(
-                "weya_nc_model_load_from_path failed for {} (see stderr)",
-                model_path.display()
-            );
+            bail!("weya_nc_model_load_from_path failed for {} (see stderr)", model_path.display());
         }
-        let hush = Self {
-            _lib: lib,
-            model,
-            atten_lim_db,
-            model_free,
-            session_create,
-            session_free,
-            frame_length,
-            process_frame,
-        };
+        let hush = Self { _lib: lib, model, atten_lim_db, model_free, session_create, session_free, frame_length, process_frame };
         // One empty run checks the frame size before the first request needs it.
         hush.clean(&[0.0; 3200]).context("Hush test run failed")?;
-        tracing::info!(
-            "STT cleanup loaded: Hush {} (attenuation limit {} dB)",
-            model_path.display(),
-            atten_lim_db
-        );
+        tracing::info!("STT cleanup loaded: Hush {} (attenuation limit {} dB)", model_path.display(), atten_lim_db);
         Ok(hush)
     }
 }
@@ -151,12 +131,7 @@ impl Drop for Hush {
 /// algorithmic delay: the input gets `delay` samples of silence at the end,
 /// the first `delay` output samples are dropped, and the result has the
 /// length of `samples`.
-pub fn run_frames(
-    samples: &[f32],
-    frame: usize,
-    delay: usize,
-    mut process: impl FnMut(&[f32], &mut [f32]),
-) -> Vec<f32> {
+pub fn run_frames(samples: &[f32], frame: usize, delay: usize, mut process: impl FnMut(&[f32], &mut [f32])) -> Vec<f32> {
     let total = (samples.len() + delay).div_ceil(frame) * frame;
     let mut input = Vec::with_capacity(total);
     input.extend_from_slice(samples);
@@ -172,10 +147,7 @@ pub fn run_frames(
 
 /// 16-bit PCM for the debug recordings, with clipping.
 pub fn to_i16(samples: &[f32]) -> Vec<i16> {
-    samples
-        .iter()
-        .map(|&s| (s * 32768.0).round().clamp(-32768.0, 32767.0) as i16)
-        .collect()
+    samples.iter().map(|&s| (s * 32768.0).round().clamp(-32768.0, 32767.0) as i16).collect()
 }
 
 #[cfg(test)]
@@ -222,10 +194,7 @@ mod tests {
 
     #[test]
     fn converts_to_pcm_with_clipping() {
-        assert_eq!(
-            to_i16(&[0.0, 0.5, -1.0, 1.5, -1.5]),
-            vec![0, 16384, -32768, 32767, -32768]
-        );
+        assert_eq!(to_i16(&[0.0, 0.5, -1.0, 1.5, -1.5]), vec![0, 16384, -32768, 32767, -32768]);
     }
 
     /// Runs the real library over a WAV file and writes the cleaned audio.
@@ -243,11 +212,7 @@ mod tests {
         let clean = hush.clean(&samples).unwrap();
         let took = start.elapsed();
         assert_eq!(clean.len(), samples.len());
-        println!(
-            "{:.2} s of audio in {:.0} ms",
-            samples.len() as f32 / RATE as f32,
-            took.as_secs_f64() * 1000.0
-        );
+        println!("{:.2} s of audio in {:.0} ms", samples.len() as f32 / RATE as f32, took.as_secs_f64() * 1000.0);
         std::fs::write(var("HUSH_OUT"), crate::audio::wav_bytes(&to_i16(&clean), RATE, 1)).unwrap();
     }
 }

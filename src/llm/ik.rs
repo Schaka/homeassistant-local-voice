@@ -13,13 +13,7 @@ use crate::config::LlmConfig;
 
 use super::{ctx_args, preset, s};
 
-pub fn ik_args(
-    cfg: &LlmConfig,
-    model: &Path,
-    slot_cache: bool,
-    template: Option<&Path>,
-    threads: usize,
-) -> Vec<String> {
+pub fn ik_args(cfg: &LlmConfig, model: &Path, slot_cache: bool, template: Option<&Path>, threads: usize) -> Vec<String> {
     let mut args = vec![
         s("-m"),
         model.display().to_string(),
@@ -40,12 +34,7 @@ pub fn ik_args(
     args.extend(ctx_args(cfg));
     args.push(s("--jinja"));
     if cfg.reasoning {
-        args.extend([
-            s("--reasoning"),
-            s("on"),
-            s("--reasoning-budget"),
-            cfg.reasoning_budget.clone(),
-        ]);
+        args.extend([s("--reasoning"), s("on"), s("--reasoning-budget"), cfg.reasoning_budget.clone()]);
     } else {
         args.extend([s("--reasoning"), s("off")]);
     }
@@ -82,18 +71,8 @@ mod tests {
 
     #[test]
     fn ling_on_the_cpu() {
-        let c = LlmConfig {
-            extra_args: vec!["-fa".into(), "off".into()],
-            ..LlmConfig::for_test()
-        };
-        let a = ik_args(
-            &c,
-            Path::new("/models/llm/m.gguf"),
-            true,
-            Some(Path::new("/t.jinja")),
-            6,
-        )
-        .join(" ");
+        let c = LlmConfig { extra_args: vec!["-fa".into(), "off".into()], ..LlmConfig::for_test() };
+        let a = ik_args(&c, Path::new("/models/llm/m.gguf"), true, Some(Path::new("/t.jinja")), 6).join(" ");
         assert_eq!(
             a,
             "-m /models/llm/m.gguf --alias Ling-3.0-tiny-Q4_K_M --host 127.0.0.1 --port 8081 --webui none --log-disable -t 6 \
@@ -105,22 +84,9 @@ mod tests {
     #[test]
     fn what_ik_does_not_get() {
         for family in [Family::Ling3, Family::Minicpm5, Family::Lfm3] {
-            let c = LlmConfig {
-                family,
-                device: "none".into(),
-                source: LlmSource::HfRepo("org/Model-GGUF:Q4_K_M".into()),
-                ..LlmConfig::for_test()
-            };
+            let c = LlmConfig { family, device: "none".into(), source: LlmSource::HfRepo("org/Model-GGUF:Q4_K_M".into()), ..LlmConfig::for_test() };
             let a = args(&c);
-            for gone in [
-                "--device",
-                "-ngl",
-                "--offline",
-                "-hf",
-                "--no-mmproj",
-                "--no-ui",
-                "--n-predict",
-            ] {
+            for gone in ["--device", "-ngl", "--offline", "-hf", "--no-mmproj", "--no-ui", "--n-predict"] {
                 assert!(!a.split(' ').any(|w| w == gone), "{family:?} has {gone}: {a}");
             }
             assert!(a.starts_with("-m /models/llm/m.gguf "), "{a}");
@@ -131,31 +97,14 @@ mod tests {
     fn the_settings_of_the_family_are_the_same_as_for_llamacpp() {
         for family in [Family::Ling3, Family::Minicpm5, Family::Lfm3] {
             for reasoning in [true, false] {
-                let c = LlmConfig {
-                    family,
-                    reasoning,
-                    reasoning_budget: "128".into(),
-                    ..LlmConfig::for_test()
-                };
+                let c = LlmConfig { family, reasoning, reasoning_budget: "128".into(), ..LlmConfig::for_test() };
                 let ik = args(&c);
                 let main = crate::llm::server_args(&c, false, false, None).join(" ");
-                for part in [
-                    "--jinja",
-                    if reasoning {
-                        "--reasoning on --reasoning-budget 128"
-                    } else {
-                        "--reasoning off"
-                    },
-                    "-c 65536",
-                ] {
+                for part in ["--jinja", if reasoning { "--reasoning on --reasoning-budget 128" } else { "--reasoning off" }, "-c 65536"] {
                     assert!(ik.contains(part) && main.contains(part), "{family:?}: {part}");
                 }
                 // The sampling values follow the model card on both engines.
-                let tail = |s: &str| {
-                    s.split("--temp")
-                        .nth(1)
-                        .map(|t| t.replace(" --ctx-checkpoints-tolerance 64", ""))
-                };
+                let tail = |s: &str| s.split("--temp").nth(1).map(|t| t.replace(" --ctx-checkpoints-tolerance 64", ""));
                 assert_eq!(tail(&ik), tail(&main), "{family:?}");
             }
         }
@@ -163,26 +112,16 @@ mod tests {
 
     #[test]
     fn context_sizes_and_the_reply_limit() {
-        let ling = |ctx, max_tokens| LlmConfig {
-            ctx,
-            max_tokens,
-            ..LlmConfig::for_test()
-        };
+        let ling = |ctx, max_tokens| LlmConfig { ctx, max_tokens, ..LlmConfig::for_test() };
         assert!(args(&ling(Ctx::K32, 1024)).contains(" -c 32768 "));
-        assert!(
-            args(&ling(Ctx::K256, 1024))
-                .contains("-c 262144 --rope-scaling yarn --rope-scale 2 --yarn-orig-ctx 131072")
-        );
+        assert!(args(&ling(Ctx::K256, 1024)).contains("-c 262144 --rope-scaling yarn --rope-scale 2 --yarn-orig-ctx 131072"));
         assert!(!args(&ling(Ctx::K64, 0)).contains(" -n "));
         assert!(args(&ling(Ctx::K64, 77)).contains(" -n 77"));
     }
 
     #[test]
     fn extra_arguments_come_last_and_the_threads_are_set() {
-        let c = LlmConfig {
-            extra_args: vec!["-t".into(), "3".into()],
-            ..LlmConfig::for_test()
-        };
+        let c = LlmConfig { extra_args: vec!["-t".into(), "3".into()], ..LlmConfig::for_test() };
         let a = args(&c);
         assert!(a.contains(" -t 6 "), "the default thread count: {a}");
         assert!(a.ends_with(" -t 3"), "the user value wins: {a}");

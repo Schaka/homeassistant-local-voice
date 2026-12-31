@@ -120,21 +120,10 @@ async fn terminate(name: &str, child: &mut Child) {
 }
 
 /// Probes one child and cancels `fatal` when it stops answering.
-async fn watch(
-    name: String,
-    health: Health,
-    state: Arc<RunState>,
-    restart_when_healthy: bool,
-    fatal: CancellationToken,
-    cancel: CancellationToken,
-) {
+async fn watch(name: String, health: Health, state: Arc<RunState>, restart_when_healthy: bool, fatal: CancellationToken, cancel: CancellationToken) {
     // No idle connection between two probes: a child that stops would close
     // it itself and hold its port in TIME_WAIT for 60 s.
-    let client = match reqwest::Client::builder()
-        .timeout(health.timeout)
-        .pool_max_idle_per_host(0)
-        .build()
-    {
+    let client = match reqwest::Client::builder().timeout(health.timeout).pool_max_idle_per_host(0).build() {
         Ok(client) => client,
         Err(err) => {
             tracing::error!("[{name}] watchdog disabled: {err}");
@@ -145,11 +134,7 @@ async fn watch(
     let mut seen_healthy = false;
     let mut failed = 0u32;
     loop {
-        let pause = if seen_healthy || started.elapsed() >= health.start_grace {
-            health.interval
-        } else {
-            health.interval.min(STARTUP_POLL)
-        };
+        let pause = if seen_healthy || started.elapsed() >= health.start_grace { health.interval } else { health.interval.min(STARTUP_POLL) };
         tokio::select! {
             () = cancel.cancelled() => return,
             () = tokio::time::sleep(pause) => {}
@@ -157,11 +142,7 @@ async fn watch(
         if fatal.is_cancelled() {
             return;
         }
-        let ok = client
-            .get(&health.url)
-            .send()
-            .await
-            .is_ok_and(|resp| resp.status().is_success());
+        let ok = client.get(&health.url).send().await.is_ok_and(|resp| resp.status().is_success());
         if ok {
             if !seen_healthy {
                 tracing::info!("[{name}] ready after {:.1} s", started.elapsed().as_secs_f64());
@@ -182,11 +163,7 @@ async fn watch(
             continue;
         }
         failed += 1;
-        tracing::warn!(
-            "[{name}] no answer on {} (attempt {failed}/{})",
-            health.url,
-            health.failures
-        );
+        tracing::warn!("[{name}] no answer on {} (attempt {failed}/{})", health.url, health.failures);
         if failed >= health.failures {
             tracing::error!("[{name}] appears hung, restarting it");
             fatal.cancel();
@@ -209,12 +186,7 @@ pub fn spawn_source(mut source: impl SpecSource, cancel: CancellationToken) -> J
             let name = spec.name.clone();
             tracing::info!("[{name}] starting: {} {}", spec.program.display(), spec.args.join(" "));
             let mut cmd = Command::new(&spec.program);
-            cmd.args(&spec.args)
-                .envs(spec.env.iter().map(|(k, v)| (k, v)))
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .kill_on_drop(true);
+            cmd.args(&spec.args).envs(spec.env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
             for key in &spec.env_remove {
                 cmd.env_remove(key);
             }
@@ -226,29 +198,15 @@ pub fn spawn_source(mut source: impl SpecSource, cancel: CancellationToken) -> J
                     spec.starts.fetch_add(1, Ordering::SeqCst);
                     let tail = output::Tail::default();
                     let readers: Vec<JoinHandle<()>> = [
-                        child
-                            .stdout
-                            .take()
-                            .map(|out| output::forward(name.clone(), out, tail.clone())),
-                        child
-                            .stderr
-                            .take()
-                            .map(|err| output::forward(name.clone(), err, tail.clone())),
+                        child.stdout.take().map(|out| output::forward(name.clone(), out, tail.clone())),
+                        child.stderr.take().map(|err| output::forward(name.clone(), err, tail.clone())),
                     ]
                     .into_iter()
                     .flatten()
                     .collect();
                     let fatal = CancellationToken::new();
-                    let watcher = spec.health.clone().map(|health| {
-                        tokio::spawn(watch(
-                            name.clone(),
-                            health,
-                            state.clone(),
-                            spec.restart_when_healthy,
-                            fatal.clone(),
-                            cancel.clone(),
-                        ))
-                    });
+                    let watcher =
+                        spec.health.clone().map(|health| tokio::spawn(watch(name.clone(), health, state.clone(), spec.restart_when_healthy, fatal.clone(), cancel.clone())));
                     tokio::select! {
                         status = child.wait() => {
                             ended = Ended::Exited;
@@ -285,11 +243,7 @@ pub fn spawn_source(mut source: impl SpecSource, cancel: CancellationToken) -> J
                 }
                 Err(err) => tracing::error!("[{name}] cannot start: {err}"),
             }
-            last = Some(RunOutcome {
-                ended,
-                healthy: state.healthy.load(Ordering::SeqCst),
-                ran: began.elapsed(),
-            });
+            last = Some(RunOutcome { ended, healthy: state.healthy.load(Ordering::SeqCst), ran: began.elapsed() });
             tokio::select! {
                 () = cancel.cancelled() => return,
                 () = tokio::time::sleep(RESTART_DELAY) => {}
@@ -317,13 +271,7 @@ mod tests {
     }
 
     fn health(url: String, grace: Duration, failures: u32) -> Option<Health> {
-        Some(Health {
-            url,
-            start_grace: grace,
-            interval: Duration::from_millis(50),
-            timeout: Duration::from_millis(300),
-            failures,
-        })
+        Some(Health { url, start_grace: grace, interval: Duration::from_millis(50), timeout: Duration::from_millis(300), failures })
     }
 
     async fn wait_for(what: &str, secs: u64, mut done: impl FnMut() -> bool) {
@@ -337,10 +285,7 @@ mod tests {
     async fn stop(task: JoinHandle<()>, cancel: &CancellationToken) -> Duration {
         let begin = Instant::now();
         cancel.cancel();
-        assert!(
-            tokio::time::timeout(Duration::from_secs(10), task).await.is_ok(),
-            "the supervisor did not stop"
-        );
+        assert!(tokio::time::timeout(Duration::from_secs(10), task).await.is_ok(), "the supervisor did not stop");
         begin.elapsed()
     }
 
@@ -366,10 +311,7 @@ mod tests {
         wait_for("second start", 10, || starts.load(Ordering::SeqCst) >= 2).await;
         let took = begin.elapsed();
         assert!(took >= RESTART_DELAY, "restarted after {took:?}, before the delay");
-        assert!(
-            took < RESTART_DELAY + Duration::from_secs(6),
-            "restarted after {took:?}"
-        );
+        assert!(took < RESTART_DELAY + Duration::from_secs(6), "restarted after {took:?}");
         stop(task, &cancel).await;
     }
 
@@ -401,16 +343,9 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(110)).await;
         fake.set_health(HealthMode::Ok);
         tokio::time::sleep(Duration::from_millis(600)).await;
-        assert_eq!(
-            starts.load(Ordering::SeqCst),
-            1,
-            "the failure count starts again after an answer"
-        );
+        assert_eq!(starts.load(Ordering::SeqCst), 1, "the failure count starts again after an answer");
         fake.set_health(HealthMode::Loading);
-        wait_for("restart after three failed probes", 10, || {
-            starts.load(Ordering::SeqCst) >= 2
-        })
-        .await;
+        wait_for("restart after three failed probes", 10, || starts.load(Ordering::SeqCst) >= 2).await;
         stop(task, &cancel).await;
     }
 
@@ -419,11 +354,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mark = dir.path().join("term");
         let ready = dir.path().join("ready");
-        let script = format!(
-            "trap 'echo term > {}; exit 0' TERM; echo up > {}; while :; do sleep 0.05; done",
-            mark.display(),
-            ready.display()
-        );
+        let script = format!("trap 'echo term > {}; exit 0' TERM; echo up > {}; while :; do sleep 0.05; done", mark.display(), ready.display());
         let cancel = CancellationToken::new();
         let task = spawn(sh(&script), cancel.clone());
         wait_for("the child runs", 5, || ready.exists()).await;
@@ -437,11 +368,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ready = dir.path().join("ready");
         let pidfile = dir.path().join("pid");
-        let script = format!(
-            "trap '' TERM; echo $$ > {}; echo up > {}; while :; do sleep 0.05; done",
-            pidfile.display(),
-            ready.display()
-        );
+        let script = format!("trap '' TERM; echo $$ > {}; echo up > {}; while :; do sleep 0.05; done", pidfile.display(), ready.display());
         let cancel = CancellationToken::new();
         let task = spawn(sh(&script), cancel.clone());
         wait_for("the child runs", 5, || ready.exists()).await;
@@ -462,10 +389,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let done = dir.path().join("done");
         // 2 MB on each pipe, far more than a pipe buffer holds.
-        let script = format!(
-            "head -c 2000000 /dev/zero | tr '\\0' 'x'; head -c 2000000 /dev/zero | tr '\\0' 'y' >&2; echo ok > {}; sleep 100",
-            done.display()
-        );
+        let script = format!("head -c 2000000 /dev/zero | tr '\\0' 'x'; head -c 2000000 /dev/zero | tr '\\0' 'y' >&2; echo ok > {}; sleep 100", done.display());
         let cancel = CancellationToken::new();
         let task = spawn(sh(&script), cancel.clone());
         wait_for("the child writes all its output", 10, || done.exists()).await;
@@ -481,10 +405,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("out");
         let cancel = CancellationToken::new();
-        let mut spec = sh(&format!(
-            "echo \"${{FOO-unset}} ${{HOME-unset}}\" > {}; sleep 100",
-            out.display()
-        ));
+        let mut spec = sh(&format!("echo \"${{FOO-unset}} ${{HOME-unset}}\" > {}; sleep 100", out.display()));
         spec.env = vec![("FOO".into(), "bar".into())];
         spec.env_remove = vec!["HOME".into()];
         let task = spawn(spec, cancel.clone());
@@ -539,13 +460,7 @@ mod tests {
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let spec = sh("exit 3");
         let starts = spec.starts.clone();
-        let task = spawn_source(
-            Recorder {
-                spec,
-                seen: seen.clone(),
-            },
-            cancel.clone(),
-        );
+        let task = spawn_source(Recorder { spec, seen: seen.clone() }, cancel.clone());
         wait_for("second start", 10, || starts.load(Ordering::SeqCst) >= 2).await;
         stop(task, &cancel).await;
         let seen = seen.lock().unwrap();
@@ -563,13 +478,7 @@ mod tests {
         let mut spec = sh("sleep 100");
         spec.health = health("http://127.0.0.1:1/health".into(), Duration::ZERO, 2);
         let starts = spec.starts.clone();
-        let task = spawn_source(
-            Recorder {
-                spec,
-                seen: seen.clone(),
-            },
-            cancel.clone(),
-        );
+        let task = spawn_source(Recorder { spec, seen: seen.clone() }, cancel.clone());
         wait_for("restart after a hang", 10, || starts.load(Ordering::SeqCst) >= 2).await;
         stop(task, &cancel).await;
         assert_eq!(seen.lock().unwrap()[1].unwrap().ended, Ended::Hung);
@@ -578,13 +487,7 @@ mod tests {
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut spec = sh("true");
         spec.program = "/nonexistent/engine".into();
-        let task = spawn_source(
-            Recorder {
-                spec,
-                seen: seen.clone(),
-            },
-            cancel.clone(),
-        );
+        let task = spawn_source(Recorder { spec, seen: seen.clone() }, cancel.clone());
         wait_for("second attempt", 10, || seen.lock().unwrap().len() >= 2).await;
         stop(task, &cancel).await;
         assert_eq!(seen.lock().unwrap()[1].unwrap().ended, Ended::SpawnFailed);
@@ -600,13 +503,7 @@ mod tests {
         spec.health = health(format!("http://127.0.0.1:{port}/health"), Duration::from_secs(60), 3);
         spec.restart_when_healthy = true;
         let starts = spec.starts.clone();
-        let task = spawn_source(
-            Recorder {
-                spec,
-                seen: seen.clone(),
-            },
-            cancel.clone(),
-        );
+        let task = spawn_source(Recorder { spec, seen: seen.clone() }, cancel.clone());
         wait_for("replacement", 10, || starts.load(Ordering::SeqCst) >= 2).await;
         stop(task, &cancel).await;
         let second = seen.lock().unwrap()[1].unwrap();

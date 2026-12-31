@@ -98,11 +98,7 @@ pub struct Decision {
 }
 
 fn llamacpp(reason: &str) -> Decision {
-    Decision {
-        kind: EngineKind::LlamaCpp,
-        reason: reason.to_owned(),
-        download_first: false,
-    }
+    Decision { kind: EngineKind::LlamaCpp, reason: reason.to_owned(), download_first: false }
 }
 
 /// Chooses the engine for one start.
@@ -124,11 +120,7 @@ pub fn decide(f: &Facts) -> Decision {
     }
     let wanted = Decision {
         kind: EngineKind::Ik,
-        reason: if f.choice == EngineChoice::Ik {
-            "LLM_ENGINE=ik".to_owned()
-        } else {
-            "the CPU runs the model and ik_llama.cpp reads the prompt faster".to_owned()
-        },
+        reason: if f.choice == EngineChoice::Ik { "LLM_ENGINE=ik".to_owned() } else { "the CPU runs the model and ik_llama.cpp reads the prompt faster".to_owned() },
         download_first: false,
     };
     let verified = ik_architectures(f.family);
@@ -146,11 +138,7 @@ pub fn decide(f: &Facts) -> Decision {
         }
         // ik_llama.cpp cannot download a model by repository name. llama.cpp
         // downloads it, then the server restarts on ik_llama.cpp.
-        return Decision {
-            kind: EngineKind::LlamaCpp,
-            reason: format!("{}; llama.cpp downloads the model first", wanted.reason),
-            download_first: true,
-        };
+        return Decision { kind: EngineKind::LlamaCpp, reason: format!("{}; llama.cpp downloads the model first", wanted.reason), download_first: true };
     }
     if f.choice == EngineChoice::Auto {
         match f.architecture {
@@ -195,10 +183,7 @@ impl Chooser {
         self.failures += 1;
         if self.failures >= MAX_FAILURES && !self.banned {
             self.banned = true;
-            tracing::warn!(
-                "ik_llama.cpp failed {} starts in a row, llama.cpp runs the model from now on",
-                self.failures
-            );
+            tracing::warn!("ik_llama.cpp failed {} starts in a row, llama.cpp runs the model from now on", self.failures);
         }
     }
 }
@@ -273,17 +258,8 @@ mod tests {
         let d = decide(&facts());
         assert_eq!(d.kind, EngineKind::Ik);
         assert!(!d.download_first);
-        for (family, arch) in [
-            (Family::Ling3, "bailingmoe3"),
-            (Family::Minicpm5, "llama"),
-            (Family::Minicpm5, "minicpm5_moe"),
-            (Family::Lfm3, "lfm3"),
-        ] {
-            let f = Facts {
-                family,
-                architecture: Some(arch),
-                ..facts()
-            };
+        for (family, arch) in [(Family::Ling3, "bailingmoe3"), (Family::Minicpm5, "llama"), (Family::Minicpm5, "minicpm5_moe"), (Family::Lfm3, "lfm3")] {
+            let f = Facts { family, architecture: Some(arch), ..facts() };
             assert_eq!(kind(&f), EngineKind::Ik, "{family:?}");
         }
     }
@@ -291,148 +267,59 @@ mod tests {
     #[test]
     fn every_other_case_runs_on_llamacpp() {
         let on = |f: Facts| decide(&f);
-        assert_eq!(
-            on(Facts {
-                choice: EngineChoice::LlamaCpp,
-                ..facts()
-            })
-            .reason,
-            "LLM_ENGINE=llamacpp"
-        );
+        assert_eq!(on(Facts { choice: EngineChoice::LlamaCpp, ..facts() }).reason, "LLM_ENGINE=llamacpp");
         // A GPU: ik_llama.cpp has no Vulkan.
         for device in ["Vulkan0", "Vulkan1"] {
             assert_eq!(on(Facts { device, ..facts() }).kind, EngineKind::LlamaCpp);
         }
-        assert_eq!(
-            on(Facts {
-                ik_binary: false,
-                ..facts()
-            })
-            .kind,
-            EngineKind::LlamaCpp
-        );
-        assert_eq!(
-            on(Facts {
-                cpu_avx2_fma: false,
-                ..facts()
-            })
-            .kind,
-            EngineKind::LlamaCpp
-        );
-        assert_eq!(
-            on(Facts {
-                ik_banned: true,
-                ..facts()
-            })
-            .kind,
-            EngineKind::LlamaCpp
-        );
+        assert_eq!(on(Facts { ik_binary: false, ..facts() }).kind, EngineKind::LlamaCpp);
+        assert_eq!(on(Facts { cpu_avx2_fma: false, ..facts() }).kind, EngineKind::LlamaCpp);
+        assert_eq!(on(Facts { ik_banned: true, ..facts() }).kind, EngineKind::LlamaCpp);
         // Families without verification.
         for family in [Family::Qwen35, Family::Granite4] {
-            let d = on(Facts {
-                family,
-                architecture: Some("qwen35"),
-                ..facts()
-            });
+            let d = on(Facts { family, architecture: Some("qwen35"), ..facts() });
             assert_eq!(d.kind, EngineKind::LlamaCpp, "{family:?}");
             assert!(d.reason.contains("not verified for this model family"));
         }
         // A known family with a different architecture.
-        let d = on(Facts {
-            architecture: Some("bailingmoe2"),
-            ..facts()
-        });
+        let d = on(Facts { architecture: Some("bailingmoe2"), ..facts() });
         assert_eq!(d.kind, EngineKind::LlamaCpp);
         assert!(d.reason.contains("bailingmoe2"), "{}", d.reason);
-        assert_eq!(
-            on(Facts {
-                architecture: None,
-                ..facts()
-            })
-            .kind,
-            EngineKind::LlamaCpp
-        );
+        assert_eq!(on(Facts { architecture: None, ..facts() }).kind, EngineKind::LlamaCpp);
     }
 
     #[test]
     fn llm_engine_ik_skips_the_family_check_but_not_the_hardware_checks() {
-        let forced = Facts {
-            choice: EngineChoice::Ik,
-            family: Family::Qwen35,
-            architecture: Some("qwen35"),
-            ..facts()
-        };
+        let forced = Facts { choice: EngineChoice::Ik, family: Family::Qwen35, architecture: Some("qwen35"), ..facts() };
         assert_eq!(kind(&forced), EngineKind::Ik);
         assert_eq!(decide(&forced).reason, "LLM_ENGINE=ik");
-        assert_eq!(
-            kind(&Facts {
-                device: "Vulkan0",
-                ..forced.clone()
-            }),
-            EngineKind::LlamaCpp
-        );
-        assert_eq!(
-            kind(&Facts {
-                cpu_avx2_fma: false,
-                ..forced.clone()
-            }),
-            EngineKind::LlamaCpp
-        );
-        assert_eq!(
-            kind(&Facts {
-                ik_banned: true,
-                ..forced
-            }),
-            EngineKind::LlamaCpp
-        );
+        assert_eq!(kind(&Facts { device: "Vulkan0", ..forced.clone() }), EngineKind::LlamaCpp);
+        assert_eq!(kind(&Facts { cpu_avx2_fma: false, ..forced.clone() }), EngineKind::LlamaCpp);
+        assert_eq!(kind(&Facts { ik_banned: true, ..forced }), EngineKind::LlamaCpp);
     }
 
     #[test]
     fn a_model_that_is_not_downloaded_starts_on_llamacpp_and_moves_to_ik() {
-        let d = decide(&Facts {
-            model_on_disk: false,
-            architecture: None,
-            ..facts()
-        });
+        let d = decide(&Facts { model_on_disk: false, architecture: None, ..facts() });
         assert_eq!(d.kind, EngineKind::LlamaCpp);
         assert!(d.download_first);
         // No download first for a family that ik does not run in auto mode.
-        let d = decide(&Facts {
-            model_on_disk: false,
-            architecture: None,
-            family: Family::Granite4,
-            ..facts()
-        });
+        let d = decide(&Facts { model_on_disk: false, architecture: None, family: Family::Granite4, ..facts() });
         assert!(!d.download_first);
         // Forced ik also downloads with llama.cpp.
-        let d = decide(&Facts {
-            choice: EngineChoice::Ik,
-            model_on_disk: false,
-            architecture: None,
-            family: Family::Granite4,
-            ..facts()
-        });
+        let d = decide(&Facts { choice: EngineChoice::Ik, model_on_disk: false, architecture: None, family: Family::Granite4, ..facts() });
         assert!(d.download_first && d.kind == EngineKind::LlamaCpp);
     }
 
     #[test]
     fn a_download_that_the_hub_does_not_find_is_not_repeated() {
-        let d = decide(&Facts {
-            model_on_disk: false,
-            download_done: true,
-            architecture: None,
-            ..facts()
-        });
+        let d = decide(&Facts { model_on_disk: false, download_done: true, architecture: None, ..facts() });
         assert_eq!(d.kind, EngineKind::LlamaCpp);
         assert!(!d.download_first);
     }
 
     fn outcome(ended: Ended, healthy: bool, secs: u64) -> Option<RunOutcome> {
-        Some(RunOutcome {
-            ended,
-            healthy,
-            ran: Duration::from_secs(secs),
-        })
+        Some(RunOutcome { ended, healthy, ran: Duration::from_secs(secs) })
     }
 
     #[test]
@@ -503,9 +390,7 @@ mod tests {
         assert_eq!(ik_threads("", 6), 6, "no core list: the logical count");
         assert_eq!(ik_threads("", 64), 8);
         assert_eq!(ik_threads("", 0), 1);
-        let many: String = (0..16)
-            .map(|i| format!("processor : {i}\nphysical id : 0\ncore id : {i}\n\n"))
-            .collect();
+        let many: String = (0..16).map(|i| format!("processor : {i}\nphysical id : 0\ncore id : {i}\n\n")).collect();
         assert_eq!(physical_cores(&many), Some(16));
         assert_eq!(ik_threads(&many, 16), 8);
         assert_eq!(ik_threads(&many, 4), 4, "a process pinned to 4 CPUs");

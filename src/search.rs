@@ -145,19 +145,11 @@ impl SearXng {
         })
         .map_err(|e| anyhow::anyhow!("cannot load SearXNG: {e}"))?;
         tracing::info!("web search: SearXNG loaded");
-        Ok(Self {
-            search_fn,
-            language: cfg.language.clone(),
-        })
+        Ok(Self { search_fn, language: cfg.language.clone() })
     }
 
     fn search_blocking(&self, query: &str, max_results: usize) -> Result<Results> {
-        let json: String = Python::attach(|py| {
-            self.search_fn
-                .call1(py, (query, self.language.as_str(), max_results))?
-                .extract(py)
-        })
-        .map_err(|e: PyErr| anyhow::anyhow!("{e}"))?;
+        let json: String = Python::attach(|py| self.search_fn.call1(py, (query, self.language.as_str(), max_results))?.extract(py)).map_err(|e: PyErr| anyhow::anyhow!("{e}"))?;
         serde_json::from_str(&json).context("bad result from SearXNG")
     }
 }
@@ -177,10 +169,7 @@ impl SearchBackend for SearXngBackend {
 /// pages first ("who won the last football world cup" found only overview
 /// pages; with "2026" appended, all top results named the 2026 winner).
 static RECENCY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)\b(last|latest|newest|recent|recently|current|currently|now|today|tonight|yesterday|this (year|week|month|season)|who (is|are) the|still)\b",
-    )
-    .unwrap()
+    Regex::new(r"(?i)\b(last|latest|newest|recent|recently|current|currently|now|today|tonight|yesterday|this (year|week|month|season)|who (is|are) the|still)\b").unwrap()
 });
 static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(19|20)\d{2}\b").unwrap());
 
@@ -224,23 +213,10 @@ pub fn format_results(results: &Results, max_results: usize, today: &str) -> Str
         lines.push(format!("{}: {}", box_.name, trim(&box_.content, SNIPPET_CHARS)));
     }
     for (i, hit) in results.results.iter().take(max_results).enumerate() {
-        let host = url::Url::parse(&hit.url)
-            .ok()
-            .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_owned()))
-            .unwrap_or_default();
+        let host = url::Url::parse(&hit.url).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_owned())).unwrap_or_default();
         let date: String = hit.published.chars().take(10).collect();
-        let meta = [host.as_str(), date.as_str()]
-            .iter()
-            .filter(|s| !s.is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(", ");
-        lines.push(format!(
-            "{}. {} ({meta}): {}",
-            i + 1,
-            trim(&hit.title, 120),
-            trim(&hit.content, SNIPPET_CHARS)
-        ));
+        let meta = [host.as_str(), date.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ");
+        lines.push(format!("{}. {} ({meta}): {}", i + 1, trim(&hit.title, 120), trim(&hit.content, SNIPPET_CHARS)));
     }
     if lines.is_empty() {
         return "No results.".to_owned();
@@ -260,14 +236,8 @@ mod tests {
 
     #[test]
     fn year_rules() {
-        assert_eq!(
-            with_year("who won the last world cup", 2026),
-            "who won the last world cup 2026"
-        );
-        assert_eq!(
-            with_year("who won the last world cup 2022", 2026),
-            "who won the last world cup 2026"
-        );
+        assert_eq!(with_year("who won the last world cup", 2026), "who won the last world cup 2026");
+        assert_eq!(with_year("who won the last world cup 2022", 2026), "who won the last world cup 2026");
         assert_eq!(with_year("latest iphone 2026", 2026), "latest iphone 2026");
         assert_eq!(with_year("capital of australia", 2026), "capital of australia");
     }

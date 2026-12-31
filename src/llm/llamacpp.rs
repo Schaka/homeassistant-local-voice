@@ -40,12 +40,7 @@ pub fn server_args(cfg: &LlmConfig, slot_cache: bool, offline: bool, template: O
     if cfg.reasoning {
         // A small model can think for 1500+ tokens on one command, so thinking
         // is capped. llama-server then forces the answer.
-        args.extend([
-            s("--reasoning"),
-            s("on"),
-            s("--reasoning-budget"),
-            cfg.reasoning_budget.clone(),
-        ]);
+        args.extend([s("--reasoning"), s("on"), s("--reasoning-budget"), cfg.reasoning_budget.clone()]);
     } else {
         args.extend([s("--reasoning"), s("off")]);
     }

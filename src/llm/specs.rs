@@ -46,10 +46,7 @@ fn allowed_cpus() -> usize {
 
 impl Host {
     pub fn detect() -> Self {
-        Self {
-            cpuinfo: std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default(),
-            logical: allowed_cpus(),
-        }
+        Self { cpuinfo: std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default(), logical: allowed_cpus() }
     }
 }
 
@@ -85,16 +82,7 @@ pub fn setup_on(cfg: &LlmConfig, host: Host) -> Setup {
     let active = ActiveEngine::new(EngineKind::LlamaCpp);
     let starts = Arc::new(AtomicU64::new(0));
     Setup {
-        specs: LlmSpecs {
-            cfg: cfg.clone(),
-            host,
-            chooser: Chooser::default(),
-            active: active.clone(),
-            slots,
-            starts: starts.clone(),
-            last: None,
-            download_done: false,
-        },
+        specs: LlmSpecs { cfg: cfg.clone(), host, chooser: Chooser::default(), active: active.clone(), slots, starts: starts.clone(), last: None, download_done: false },
         slots_usable: slots,
         active,
         starts,
@@ -112,9 +100,7 @@ impl LlmSpecs {
             self.download_done = true;
         }
         let model = model_file(&self.cfg);
-        let architecture = model
-            .as_deref()
-            .and_then(|m| crate::gguf::metadata_string(m, "general.architecture").ok().flatten());
+        let architecture = model.as_deref().and_then(|m| crate::gguf::metadata_string(m, "general.architecture").ok().flatten());
         let decision = engine::decide(&Facts {
             choice: self.cfg.engine,
             device: &self.cfg.device,
@@ -130,13 +116,7 @@ impl LlmSpecs {
         self.last = Some(decision.kind);
         self.active.set(decision.kind);
         let spec = match (decision.kind, model) {
-            (EngineKind::Ik, Some(model)) => ik_spec(
-                &self.cfg,
-                &model,
-                self.slots,
-                engine::ik_threads(&self.host.cpuinfo, self.host.logical),
-                self.starts.clone(),
-            ),
+            (EngineKind::Ik, Some(model)) => ik_spec(&self.cfg, &model, self.slots, engine::ik_threads(&self.host.cpuinfo, self.host.logical), self.starts.clone()),
             _ => llamacpp_spec(&self.cfg, self.slots, self.starts.clone(), decision.download_first).await,
         };
         (decision, spec)
@@ -194,9 +174,7 @@ fn port_binds_without_reuse(port: u16) -> bool {
         let mut addr: libc::sockaddr_in = std::mem::zeroed();
         addr.sin_family = libc::sa_family_t::try_from(libc::AF_INET).unwrap_or_default();
         addr.sin_port = port.to_be();
-        addr.sin_addr = libc::in_addr {
-            s_addr: u32::from(Ipv4Addr::LOCALHOST).to_be(),
-        };
+        addr.sin_addr = libc::in_addr { s_addr: u32::from(Ipv4Addr::LOCALHOST).to_be() };
         let len = libc::socklen_t::try_from(std::mem::size_of::<libc::sockaddr_in>()).unwrap_or(0);
         let ok = libc::bind(fd, (&raw const addr).cast::<libc::sockaddr>(), len) == 0;
         libc::close(fd);
@@ -215,10 +193,7 @@ mod tests {
                        processor : 1\nphysical id : 0\ncore id : 1\nflags : sse2 avx2 fma\n";
 
     fn host() -> Host {
-        Host {
-            cpuinfo: CPU.into(),
-            logical: 2,
-        }
+        Host { cpuinfo: CPU.into(), logical: 2 }
     }
 
     struct Rig {
@@ -267,10 +242,7 @@ mod tests {
         let mut r = rig("bailingmoe3");
         r.cfg.device = "Vulkan0".into();
         let (d, spec) = plan(&r).await;
-        assert_eq!(
-            (d.kind, spec.program.clone()),
-            (EngineKind::LlamaCpp, r.cfg.server_bin.clone())
-        );
+        assert_eq!((d.kind, spec.program.clone()), (EngineKind::LlamaCpp, r.cfg.server_bin.clone()));
         assert!(spec.args.join(" ").contains("--device Vulkan0"));
 
         let mut r = rig("bailingmoe3");
@@ -290,22 +262,12 @@ mod tests {
     #[tokio::test]
     async fn the_cpu_without_avx2_starts_on_llamacpp() {
         let r = rig("bailingmoe3");
-        let mut s = setup_on(
-            &r.cfg,
-            Host {
-                cpuinfo: "flags : sse2 avx".into(),
-                logical: 4,
-            },
-        );
+        let mut s = setup_on(&r.cfg, Host { cpuinfo: "flags : sse2 avx".into(), logical: 4 });
         assert_eq!(s.specs.plan(None).await.0.kind, EngineKind::LlamaCpp);
     }
 
     fn failed(ended: Ended) -> Option<RunOutcome> {
-        Some(RunOutcome {
-            ended,
-            healthy: false,
-            ran: Duration::from_secs(2),
-        })
+        Some(RunOutcome { ended, healthy: false, ran: Duration::from_secs(2) })
     }
 
     #[tokio::test]
@@ -334,20 +296,10 @@ mod tests {
         assert!(spec.restart_when_healthy, "llama.cpp is replaced after the download");
         assert!(spec.args.contains(&"-hf".to_owned()));
         // llama.cpp has downloaded the file into its cache.
-        let snap = r
-            .cfg
-            .hf_cache_dir
-            .join("models--inclusionAI--Ling-3.0-tiny-GGUF/snapshots/abc");
+        let snap = r.cfg.hf_cache_dir.join("models--inclusionAI--Ling-3.0-tiny-GGUF/snapshots/abc");
         std::fs::create_dir_all(&snap).unwrap();
-        crate::gguf::write_test_gguf(
-            &snap.join("Ling-3.0-tiny-Q4_K_M.gguf"),
-            &[("general.architecture", "bailingmoe3")],
-        );
-        let replaced = Some(RunOutcome {
-            ended: Ended::Replaced,
-            healthy: true,
-            ran: Duration::from_secs(60),
-        });
+        crate::gguf::write_test_gguf(&snap.join("Ling-3.0-tiny-Q4_K_M.gguf"), &[("general.architecture", "bailingmoe3")]);
+        let replaced = Some(RunOutcome { ended: Ended::Replaced, healthy: true, ran: Duration::from_secs(60) });
         let (d, spec) = s.specs.plan(replaced).await;
         assert_eq!(d.kind, EngineKind::Ik);
         assert!(spec.args.iter().any(|a| a.contains("Ling-3.0-tiny-Q4_K_M.gguf")));
@@ -362,11 +314,7 @@ mod tests {
         assert!(s.specs.plan(None).await.0.download_first);
         // llama.cpp chose another quantization than the q4_k_m that the hub
         // looks for, so the cache has no matching file.
-        let replaced = Some(RunOutcome {
-            ended: Ended::Replaced,
-            healthy: true,
-            ran: Duration::from_secs(60),
-        });
+        let replaced = Some(RunOutcome { ended: Ended::Replaced, healthy: true, ran: Duration::from_secs(60) });
         let (d, spec) = s.specs.plan(replaced).await;
         assert_eq!(d.kind, EngineKind::LlamaCpp);
         assert!(!d.download_first);
@@ -385,11 +333,7 @@ mod tests {
 
     /// A port that nothing holds right now.
     fn free_port() -> u16 {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
+        std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
     }
 
     #[test]
@@ -427,10 +371,7 @@ mod tests {
         assert!(began.elapsed() >= Duration::from_millis(600));
         let began = Instant::now();
         wait_for_free_port(free_port(), Duration::from_secs(5)).await;
-        assert!(
-            began.elapsed() < Duration::from_millis(100),
-            "a free port needs no wait"
-        );
+        assert!(began.elapsed() < Duration::from_millis(100), "a free port needs no wait");
     }
 
     #[tokio::test]

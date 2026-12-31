@@ -64,9 +64,7 @@ struct Reader<R> {
 impl<R: Read + Seek> Reader<R> {
     fn bytes<const N: usize>(&mut self) -> Result<[u8; N]> {
         let mut b = [0; N];
-        self.inner
-            .read_exact(&mut b)
-            .map_err(|_| anyhow::anyhow!("header truncated"))?;
+        self.inner.read_exact(&mut b).map_err(|_| anyhow::anyhow!("header truncated"))?;
         Ok(b)
     }
     fn u32(&mut self) -> Result<u32> {
@@ -86,9 +84,7 @@ impl<R: Read + Seek> Reader<R> {
             bail!("string length {len} is not plausible");
         }
         let mut s = vec![0; len as usize];
-        self.inner
-            .read_exact(&mut s)
-            .map_err(|_| anyhow::anyhow!("header truncated"))?;
+        self.inner.read_exact(&mut s).map_err(|_| anyhow::anyhow!("header truncated"))?;
         Ok(s)
     }
     fn skip_value(&mut self, t: u32) -> Result<()> {
@@ -119,9 +115,7 @@ impl<R: Read + Seek> Reader<R> {
 /// A string value from the GGUF metadata, for example `tokenizer.chat_template`.
 /// None if the file has no such key or the value is no string.
 pub fn metadata_string(path: &Path, wanted: &str) -> Result<Option<String>> {
-    let mut r = Reader {
-        inner: BufReader::new(File::open(path)?),
-    };
+    let mut r = Reader { inner: BufReader::new(File::open(path)?) };
     if &r.bytes::<4>()? != b"GGUF" {
         bail!("not a GGUF file (bad magic)");
     }
@@ -142,9 +136,7 @@ pub fn metadata_string(path: &Path, wanted: &str) -> Result<Option<String>> {
 /// Minimum file size that the header declares: data start plus the end of the
 /// last tensor.
 pub fn expected_min_size(path: &Path) -> Result<u64> {
-    let mut r = Reader {
-        inner: BufReader::new(File::open(path)?),
-    };
+    let mut r = Reader { inner: BufReader::new(File::open(path)?) };
     if &r.bytes::<4>()? != b"GGUF" {
         bail!("not a GGUF file (bad magic)");
     }
@@ -201,11 +193,7 @@ pub fn check(path: &Path) -> bool {
     };
     let got = path.metadata().map(|m| m.len()).unwrap_or(0);
     if got < want {
-        eprintln!(
-            "TRUNCATED {}: header declares at least {want} bytes, file is {got} bytes ({} bytes short)",
-            path.display(),
-            want - got
-        );
+        eprintln!("TRUNCATED {}: header declares at least {want} bytes, file is {got} bytes ({} bytes short)", path.display(), want - got);
         return false;
     }
     true
@@ -277,10 +265,7 @@ mod metadata_tests {
             f.extend_from_slice(value.as_bytes());
         }
         std::fs::write(&path, f).unwrap();
-        assert_eq!(
-            metadata_string(&path, "tokenizer.chat_template").unwrap().as_deref(),
-            Some("{{ messages }}")
-        );
+        assert_eq!(metadata_string(&path, "tokenizer.chat_template").unwrap().as_deref(), Some("{{ messages }}"));
         assert_eq!(metadata_string(&path, "missing").unwrap(), None);
     }
 }
