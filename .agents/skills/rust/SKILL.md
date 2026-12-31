@@ -103,7 +103,7 @@ These rules take the parts of the [Microsoft Pragmatic Rust Guidelines](https://
 
 ## Check the diff
 
-Run these searches on the added lines of `git diff -U0` before you commit. Each hit needs a reason that the rules above allow. `PROJECT.md` names more searches of this project.
+Run these searches on the added lines of `git diff -U0` before you commit. Each hit needs a reason that the rules above allow.
 
 | Search the added lines for | It can mean |
 |---|---|
