@@ -84,12 +84,25 @@ pub fn cache_list_contains(output: &str, key: &str) -> bool {
     })
 }
 
+/// `--cache-list` reads a folder. A run that takes longer hangs.
+const CACHE_LIST_LIMIT: Duration = Duration::from_secs(30);
+
 async fn is_cached(cfg: &LlmConfig, repo: &str) -> bool {
-    let out = tokio::process::Command::new(&cfg.server_bin).arg("--cache-list").env("LLAMA_CACHE", &cfg.hf_cache_dir).stdin(Stdio::null()).stderr(Stdio::null()).output().await;
-    match out {
-        Ok(out) => cache_list_contains(&String::from_utf8_lossy(&out.stdout), &cache_key(repo)),
-        Err(err) => {
+    let list = tokio::process::Command::new(&cfg.server_bin)
+        .arg("--cache-list")
+        .env("LLAMA_CACHE", &cfg.hf_cache_dir)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    match tokio::time::timeout(CACHE_LIST_LIMIT, list).await {
+        Ok(Ok(out)) => cache_list_contains(&String::from_utf8_lossy(&out.stdout), &cache_key(repo)),
+        Ok(Err(err)) => {
             tracing::warn!("llama-server --cache-list failed: {err}");
+            false
+        }
+        Err(_elapsed) => {
+            tracing::warn!("llama-server --cache-list did not end within {CACHE_LIST_LIMIT:?}");
             false
         }
     }
@@ -346,29 +359,29 @@ mod tests {
     fn the_command_line_of_each_family() {
         let base = "-m /models/llm/Ling-3.0-tiny-Q4_K_M.gguf --alias Ling-3.0-tiny-Q4_K_M --host 127.0.0.1 \
                     --port 8081 --no-ui --device none -ngl auto -c 65536 --jinja";
-        let rows: [(Family, bool, &str, &str); 7] = [
-            (Family::Ling3, true, "128", "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 1.0 --top-p 0.95 --top-k 20"),
-            (Family::Minicpm5, true, "128", "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 0.9 --top-p 0.95 --min-p 0"),
-            (Family::Minicpm5, false, "256", "--reasoning off --n-predict 1024 --temp 0.7 --top-p 0.95 --min-p 0"),
-            (Family::Lfm3, true, "128", "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 0.1 --top-k 50 --repeat-penalty 1.1"),
+        let rows: [(Family, bool, i32, &str); 7] = [
+            (Family::Ling3, true, 128, "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 1.0 --top-p 0.95 --top-k 20"),
+            (Family::Minicpm5, true, 128, "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 0.9 --top-p 0.95 --min-p 0"),
+            (Family::Minicpm5, false, 256, "--reasoning off --n-predict 1024 --temp 0.7 --top-p 0.95 --min-p 0"),
+            (Family::Lfm3, true, 128, "--reasoning on --reasoning-budget 128 --n-predict 1024 --temp 0.1 --top-k 50 --repeat-penalty 1.1"),
             (
                 Family::Qwen35,
                 true,
-                "512",
+                512,
                 "--reasoning on --reasoning-budget 512 --n-predict 1024 --temp 1.0 --top-p 0.95 --top-k 20 \
                  --min-p 0 --presence-penalty 1.5",
             ),
             (
                 Family::Qwen35,
                 false,
-                "512",
+                512,
                 "--reasoning off --n-predict 1024 --temp 0.7 --top-p 0.8 --top-k 20 --min-p 0 \
                  --presence-penalty 1.5",
             ),
-            (Family::Granite4, false, "512", "--reasoning off --n-predict 1024 --temp 0.0"),
+            (Family::Granite4, false, 512, "--reasoning off --n-predict 1024 --temp 0.0"),
         ];
         for (family, reasoning, budget, tail) in rows {
-            let c = LlmConfig { family, reasoning, reasoning_budget: budget.into(), ..LlmConfig::for_test() };
+            let c = LlmConfig { family, reasoning, reasoning_budget: budget, ..LlmConfig::for_test() };
             assert_eq!(args(&c), format!("{base} {tail}"), "{family:?} reasoning={reasoning}");
         }
     }

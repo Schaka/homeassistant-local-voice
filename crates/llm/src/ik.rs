@@ -34,7 +34,7 @@ pub fn ik_args(cfg: &LlmConfig, model: &Path, slot_cache: bool, template: Option
     args.extend(ctx_args(cfg));
     args.push(s("--jinja"));
     if cfg.reasoning {
-        args.extend([s("--reasoning"), s("on"), s("--reasoning-budget"), cfg.reasoning_budget.clone()]);
+        args.extend([s("--reasoning"), s("on"), s("--reasoning-budget"), cfg.reasoning_budget.to_string()]);
     } else {
         args.extend([s("--reasoning"), s("off")]);
     }
@@ -99,7 +99,7 @@ mod tests {
     fn the_settings_of_the_family_are_the_same_as_for_llamacpp() {
         for family in [Family::Ling3, Family::Minicpm5, Family::Lfm3] {
             for reasoning in [true, false] {
-                let c = LlmConfig { family, reasoning, reasoning_budget: "128".into(), ..LlmConfig::for_test() };
+                let c = LlmConfig { family, reasoning, reasoning_budget: 128, ..LlmConfig::for_test() };
                 let ik = args(&c);
                 let main = crate::server_args(&c, false, false, None).join(" ");
                 for part in ["--jinja", if reasoning { "--reasoning on --reasoning-budget 128" } else { "--reasoning off" }, "-c 65536"] {

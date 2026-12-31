@@ -35,12 +35,12 @@ impl Family {
     /// Thinking tokens per reply when `LLM_REASONING_BUDGET` is not set.
     /// Ling, MiniCPM5 and LFM3 answer as well with 128 as with 256 or more
     /// (docs/llm.md), and a larger budget only adds time.
-    pub fn default_reasoning_budget(self) -> &'static str {
+    pub fn default_reasoning_budget(self) -> i32 {
         match self {
-            Self::Ling3 | Self::Minicpm5 => "128",
+            Self::Ling3 | Self::Minicpm5 => 128,
             // Measured on 2026-11-24: as many right answers as 128, a third less time (docs/llm.md).
-            Self::Lfm3 => "64",
-            Self::Qwen35 | Self::Granite4 => "512",
+            Self::Lfm3 => 64,
+            Self::Qwen35 | Self::Granite4 => 512,
         }
     }
 
@@ -131,7 +131,7 @@ pub struct LlmConfig {
     pub gpu_layers: String,
     pub ctx: Ctx,
     pub reasoning: bool,
-    pub reasoning_budget: String,
+    pub reasoning_budget: i32,
     /// Limit for the tokens of one reply (`--n-predict`). A value of 0
     /// removes the limit. A bad generation can then fill the whole context.
     pub max_tokens: u32,
@@ -169,7 +169,7 @@ impl LlmConfig {
             gpu_layers: "auto".into(),
             ctx: Ctx::K64,
             reasoning: true,
-            reasoning_budget: "512".into(),
+            reasoning_budget: 512,
             max_tokens: 1024,
             api_key: None,
             extra_args: vec![],
@@ -244,7 +244,7 @@ impl LlmConfig {
             gpu_layers: env.var_or("LLM_GPU_LAYERS", "auto"),
             ctx,
             reasoning,
-            reasoning_budget: env.var("LLM_REASONING_BUDGET").unwrap_or_else(|| family.default_reasoning_budget().to_owned()),
+            reasoning_budget: env.parse_num("LLM_REASONING_BUDGET", family.default_reasoning_budget())?,
             max_tokens: env.parse_num("LLM_MAX_TOKENS", 1024u32)?,
             api_key: env.var("LLM_API_KEY"),
             extra_args: env.var("LLM_EXTRA_ARGS").map(|a| a.split_whitespace().map(str::to_owned).collect()).unwrap_or_default(),
@@ -317,11 +317,11 @@ mod tests {
 
     #[test]
     fn budgets_per_family() {
-        assert_eq!(Family::Lfm3.default_reasoning_budget(), "64");
-        assert_eq!(Family::Minicpm5.default_reasoning_budget(), "128");
-        assert_eq!(Family::Ling3.default_reasoning_budget(), "128");
-        assert_eq!(Family::Qwen35.default_reasoning_budget(), "512");
-        assert_eq!(Family::Granite4.default_reasoning_budget(), "512");
+        assert_eq!(Family::Lfm3.default_reasoning_budget(), 64);
+        assert_eq!(Family::Minicpm5.default_reasoning_budget(), 128);
+        assert_eq!(Family::Ling3.default_reasoning_budget(), 128);
+        assert_eq!(Family::Qwen35.default_reasoning_budget(), 512);
+        assert_eq!(Family::Granite4.default_reasoning_budget(), 512);
     }
 
     #[test]
@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(c.gpu_layers, "auto");
         assert_eq!(c.ctx, Ctx::K16);
         assert!(c.reasoning);
-        assert_eq!(c.reasoning_budget, "128");
+        assert_eq!(c.reasoning_budget, 128);
         assert_eq!(c.max_tokens, 1024);
         assert_eq!(c.api_key, None);
         assert!(c.extra_args.is_empty());
@@ -374,7 +374,7 @@ mod tests {
         assert_eq!(c.source, LlmSource::File("/data/llm/MiniCPM5-2B-Q4_K_M.gguf".into()));
         assert_eq!(c.model_name, "MiniCPM5-2B-Q4_K_M");
         assert_eq!(c.family, Family::Minicpm5);
-        assert_eq!(c.reasoning_budget, "128");
+        assert_eq!(c.reasoning_budget, 128);
         assert_eq!(c.hf_cache_dir, PathBuf::from("/data/llm/hf"));
         assert_eq!(c.slot_dir, PathBuf::from("/data/llm/slots"));
     }
@@ -391,7 +391,7 @@ mod tests {
         assert!(e.contains("set LLM_FAMILY") && e.contains("mystery-7b.gguf"), "{e}");
         let c = llm(&[("LLM_MODEL_FILENAME", "mystery-7b.gguf"), ("LLM_FAMILY", "lfm3")]).unwrap().unwrap();
         assert_eq!(c.family, Family::Lfm3);
-        assert_eq!(c.reasoning_budget, "64");
+        assert_eq!(c.reasoning_budget, 64);
         let e = err(&[("LLM_MODEL_FILENAME", "x.gguf"), ("LLM_FAMILY", "llama")]);
         assert!(e.contains("unknown LLM_FAMILY=llama"), "{e}");
     }
@@ -419,7 +419,7 @@ mod tests {
         assert!(!with(&[("LLM_REASONING", "off")]).unwrap().unwrap().reasoning);
         assert!(with(&[("LLM_REASONING", "on")]).unwrap().unwrap().reasoning);
         assert!(format!("{:#}", with(&[("LLM_REASONING", "maybe")]).unwrap_err()).contains("expected on or off"));
-        assert_eq!(with(&[("LLM_REASONING_BUDGET", "64")]).unwrap().unwrap().reasoning_budget, "64");
+        assert_eq!(with(&[("LLM_REASONING_BUDGET", "64")]).unwrap().unwrap().reasoning_budget, 64);
         // Granite has no thinking mode, whatever the setting says.
         let g = llm(&[("LLM_MODEL_FILENAME", "granite-4.0-h-tiny.gguf"), ("LLM_REASONING", "on")]).unwrap().unwrap();
         assert!(!g.reasoning);
@@ -502,7 +502,14 @@ mod tests {
     #[test]
     fn bad_values_are_errors_that_name_the_variable() {
         let base = [("LLM_MODEL_FILENAME", "Ling-3.0-tiny.gguf")];
-        for (name, value) in [("LLM_MAX_TOKENS", "many"), ("LLM_SLOT_CACHE", "yes"), ("LLM_TEMPLATE_FIX", "1"), ("LLM_RETRY_EMPTY", "1"), ("LLM_AREA_IN_USER", "1")] {
+        for (name, value) in [
+            ("LLM_MAX_TOKENS", "many"),
+            ("LLM_SLOT_CACHE", "yes"),
+            ("LLM_TEMPLATE_FIX", "1"),
+            ("LLM_RETRY_EMPTY", "1"),
+            ("LLM_REASONING_BUDGET", "a few"),
+            ("LLM_AREA_IN_USER", "1"),
+        ] {
             let mut v = base.to_vec();
             v.push((name, value));
             let e = format!("{:#}", llm(&v).unwrap_err());

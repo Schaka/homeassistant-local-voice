@@ -29,6 +29,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use hyper_util::rt::TokioIo;
 use hyper_util::service::TowerToHyperService;
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
@@ -52,8 +53,74 @@ pub(crate) struct AppState {
 
 type Shared = Arc<AppState>;
 
+#[derive(Serialize)]
+struct ErrorBody<'a> {
+    error: &'a str,
+    message: String,
+}
+
+/// The answer of `/health`.
+#[derive(Serialize)]
+struct Health {
+    status: Status,
+    stt: bool,
+    stt_denoise: bool,
+    tts: bool,
+    llm: &'static str,
+    web_search: bool,
+    youtube: bool,
+    jellyfin: bool,
+    media_index: MediaHealth,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Ok,
+    Degraded,
+}
+
+/// `"off"`, or the state of the media index.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum MediaHealth {
+    Off(&'static str),
+    On(assistant_hub_media::State),
+}
+
+#[derive(Serialize)]
+struct WebAnswer<'a> {
+    query: &'a str,
+    text: String,
+    results: Vec<WebHit<'a>>,
+}
+
+#[derive(Serialize)]
+struct WebHit<'a> {
+    title: &'a str,
+    url: &'a str,
+    content: &'a str,
+    published: &'a str,
+}
+
+#[derive(Serialize)]
+struct MediaAnswer<'a> {
+    query: &'a str,
+    best: Option<assistant_hub_media::Semantic>,
+    hits: Vec<MediaHit<'a>>,
+}
+
+#[derive(Serialize)]
+struct MediaHit<'a> {
+    id: &'a str,
+    kind: assistant_hub_media::index::Kind,
+    name: &'a str,
+    series: Option<&'a str>,
+    score: f32,
+}
+
 fn json_error(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
-    (status, axum::Json(json!({"error": error, "message": message.into()}))).into_response()
+    (status, axum::Json(ErrorBody { error, message: message.into() })).into_response()
 }
 
 pub(crate) fn router(state: Shared) -> Router {
@@ -83,21 +150,18 @@ async fn health(State(app): State<Shared>) -> Response {
     // LLM works on a request and is no fault.
     let ok = stt && tts && llm != "unavailable";
     let code = if ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
-    (
-        code,
-        axum::Json(json!({
-            "status": if ok { "ok" } else { "degraded" },
-            "stt": stt,
-            "stt_denoise": app.voice.denoise.is_some(),
-            "tts": tts,
-            "llm": llm,
-            "web_search": app.web_search.is_some(),
-            "youtube": app.youtube.is_some(),
-            "jellyfin": app.jellyfin.is_some(),
-            "media_index": app.media.as_ref().map_or(json!("off"), |m| json!(m.state())),
-        })),
-    )
-        .into_response()
+    let health = Health {
+        status: if ok { Status::Ok } else { Status::Degraded },
+        stt,
+        stt_denoise: app.voice.denoise.is_some(),
+        tts,
+        llm,
+        web_search: app.web_search.is_some(),
+        youtube: app.youtube.is_some(),
+        jellyfin: app.jellyfin.is_some(),
+        media_index: app.media.as_ref().map_or(MediaHealth::Off("off"), |m| MediaHealth::On(m.state())),
+    };
+    (code, axum::Json(health)).into_response()
 }
 
 async fn llm(State(app): State<Shared>, req: Request<Body>) -> Response {
@@ -157,14 +221,9 @@ async fn web_search(State(app): State<Shared>, Query(q): Query<HashMap<String, S
     match backend.search(query.clone(), count).await {
         Ok(results) => {
             let today = jiff::ZonedDateTime::now().strftime("%Y-%m-%d").to_string();
-            axum::Json(json!({
-                "query": query,
-                "text": search::format_results(&results, count, &today),
-                "results": results.results.iter().take(count).map(|h| json!({
-                    "title": h.title, "url": h.url, "content": h.content, "published": h.published,
-                })).collect::<Vec<_>>(),
-            }))
-            .into_response()
+            let text = search::format_results(&results, count, &today);
+            let results = results.results.iter().take(count).map(|h| WebHit { title: &h.title, url: &h.url, content: &h.content, published: &h.published }).collect();
+            axum::Json(WebAnswer { query: &query, text, results }).into_response()
         }
         Err(err) => json_error(StatusCode::BAD_GATEWAY, "search_failed", format!("{err:#}")),
     }
@@ -214,15 +273,9 @@ async fn media_search(State(app): State<Shared>, Query(q): Query<HashMap<String,
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "media_failed", format!("{err:#}"));
         }
     };
-    axum::Json(json!({
-        "query": query,
-        "best": best,
-        "hits": ranked.iter().take(limit).map(|h| json!({
-            "id": h.entry.id, "kind": h.entry.kind, "name": h.entry.name,
-            "series": h.entry.series_name, "score": h.score,
-        })).collect::<Vec<_>>(),
-    }))
-    .into_response()
+    let hits =
+        ranked.iter().take(limit).map(|h| MediaHit { id: &h.entry.id, kind: h.entry.kind, name: &h.entry.name, series: h.entry.series_name.as_deref(), score: h.score }).collect();
+    axum::Json(MediaAnswer { query, best, hits }).into_response()
 }
 
 async fn jellyfin_search(State(app): State<Shared>, Query(q): Query<HashMap<String, String>>) -> Response {

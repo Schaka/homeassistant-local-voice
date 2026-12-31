@@ -5,9 +5,11 @@
 //! reset, so every STT and TTS call holds this lock. All GPU work starts in
 //! this process, so an in-process lock is enough.
 
+use std::io::Read;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use tokio::sync::{Mutex, OwnedMutexGuard};
@@ -89,13 +91,34 @@ impl Gpu {
 /// in the list, because ggml skips CPU devices. An empty list means: run STT
 /// and TTS on the CPU.
 pub fn vulkan_devices(llama_server: &std::path::Path) -> Vec<String> {
-    match std::process::Command::new(llama_server).arg("--list-devices").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output() {
-        Ok(out) => parse_device_list(&String::from_utf8_lossy(&out.stdout)),
+    match list_devices(llama_server) {
+        Ok(output) => parse_device_list(&output),
         Err(err) => {
-            tracing::warn!("cannot list GPUs with {}: {err}", llama_server.display());
+            tracing::warn!("cannot list GPUs with {}: {err:#}", llama_server.display());
             Vec::new()
         }
     }
+}
+
+/// A driver that hangs must not hang the start of the server.
+const LIST_DEVICES_LIMIT: Duration = Duration::from_secs(60);
+
+/// The standard output of `llama-server --list-devices`. The list is a few
+/// lines, so the pipe cannot fill up before the program ends.
+fn list_devices(llama_server: &std::path::Path) -> anyhow::Result<String> {
+    let mut child = std::process::Command::new(llama_server).arg("--list-devices").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let deadline = Instant::now() + LIST_DEVICES_LIMIT;
+    while child.try_wait()?.is_none() {
+        if Instant::now() >= deadline {
+            child.kill().context("cannot stop it")?;
+            child.wait()?;
+            anyhow::bail!("it did not end within {LIST_DEVICES_LIMIT:?}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut output = String::new();
+    child.stdout.take().context("it has no output pipe")?.read_to_string(&mut output)?;
+    Ok(output)
 }
 
 /// Parses lines like `  Vulkan0: Intel(R) UHD Graphics 730 (15955 MiB, 11874 MiB free)`.

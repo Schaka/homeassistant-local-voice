@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use assistant_hub_base::env::Env;
+use serde::Serialize;
 
 use crate::cli::{Cli, Command, EvalCmd, Probe};
 use crate::config::Config;
@@ -42,23 +43,33 @@ pub fn run(cli: Cli) -> ExitCode {
     }
 }
 
+/// What `llm-command` prints for the scripts.
+#[derive(Serialize)]
+struct EngineCommand {
+    engine: &'static str,
+    reason: String,
+    program: PathBuf,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+    env_remove: Vec<String>,
+    port: u16,
+}
+
 async fn print_llm_command() -> Result<()> {
     let cfg = Config::from_env(&Env::process())?;
     let llm_cfg = cfg.llm.context("no LLM is configured (LLM_HF_REPO or LLM_MODEL_FILENAME)")?;
     let mut setup = assistant_hub_llm::specs::setup(&llm_cfg);
     let (decision, spec) = setup.specs.plan(None).await;
-    println!(
-        "{}",
-        serde_json::json!({
-            "engine": decision.kind.label(),
-            "reason": decision.reason,
-            "program": spec.program,
-            "args": spec.args,
-            "env": spec.env,
-            "env_remove": spec.env_remove,
-            "port": llm_cfg.internal_port,
-        })
-    );
+    let command = EngineCommand {
+        engine: decision.kind.label(),
+        reason: decision.reason,
+        program: spec.program,
+        args: spec.args,
+        env: spec.env,
+        env_remove: spec.env_remove,
+        port: llm_cfg.internal_port,
+    };
+    println!("{}", serde_json::to_string(&command)?);
     Ok(())
 }
 
