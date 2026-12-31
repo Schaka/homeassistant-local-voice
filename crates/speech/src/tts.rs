@@ -107,11 +107,12 @@ pub fn child_spec(cfg: &TtsConfig) -> Result<ChildSpec> {
     })
 }
 
-static CODE_BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)```.*?```").unwrap());
-static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]+)\]\([^)]*\)").unwrap());
-static EMPHASIS: LazyLock<[Regex; 4]> = LazyLock::new(|| [r"\*\*(.+?)\*\*", r"__(.+?)__", r"\*(.+?)\*", r"`(.+?)`"].map(|p| Regex::new(p).unwrap()));
-static LINE_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(#{1,6}\s+|[-*+•]\s+|\d+[.)]\s+|>\s*)").unwrap());
-static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
+static CODE_BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)```.*?```").expect("the pattern is a constant of this file"));
+static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]+)\]\([^)]*\)").expect("the pattern is a constant of this file"));
+static EMPHASIS: LazyLock<[Regex; 4]> =
+    LazyLock::new(|| [r"\*\*(.+?)\*\*", r"__(.+?)__", r"\*(.+?)\*", r"`(.+?)`"].map(|p| Regex::new(p).expect("the pattern is a constant of this file")));
+static LINE_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(#{1,6}\s+|[-*+•]\s+|\d+[.)]\s+|>\s*)").expect("the pattern is a constant of this file"));
+static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("the pattern is a constant of this file"));
 
 /// Turns markdown from the conversation agent into plain spoken sentences.
 ///

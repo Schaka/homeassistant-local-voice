@@ -29,7 +29,7 @@ impl Event {
             kind: kind.to_owned(),
             data: match data {
                 Value::Object(m) => m,
-                _ => Map::new(),
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => Map::new(),
             },
             payload: None,
         }
@@ -45,7 +45,7 @@ fn length(header: &Value, key: &str, max: usize) -> Result<usize> {
     match header.get(key) {
         None | Some(Value::Null) => Ok(0),
         Some(v) => {
-            let n = v.as_u64().with_context(|| format!("bad {key}"))? as usize;
+            let n = v.as_u64().and_then(|n| usize::try_from(n).ok()).with_context(|| format!("bad {key}"))?;
             if n > max {
                 bail!("{key} {n} is larger than {max}");
             }
@@ -65,7 +65,7 @@ pub async fn read_event<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<Optio
         bail!("Wyoming header line too long");
     }
     let header: Value = serde_json::from_slice(&line).context("bad Wyoming header")?;
-    let kind = header["type"].as_str().context("Wyoming header without type")?.to_owned();
+    let kind = header.pointer("/type").and_then(Value::as_str).context("Wyoming header without type")?.to_owned();
     let mut data = match header.get("data") {
         Some(Value::Object(m)) => m.clone(),
         _ => Map::new(),
@@ -90,13 +90,15 @@ pub async fn read_event<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<Optio
 }
 
 pub async fn write_event<W: AsyncWrite + Unpin>(writer: &mut W, event: &Event) -> Result<()> {
-    let mut header = json!({"type": event.kind, "version": VERSION});
+    let mut header = Map::new();
+    header.insert("type".to_owned(), json!(event.kind));
+    header.insert("version".to_owned(), json!(VERSION));
     let data = if event.data.is_empty() { None } else { Some(serde_json::to_vec(&event.data)?) };
     if let Some(d) = &data {
-        header["data_length"] = json!(d.len());
+        header.insert("data_length".to_owned(), json!(d.len()));
     }
     if let Some(p) = &event.payload {
-        header["payload_length"] = json!(p.len());
+        header.insert("payload_length".to_owned(), json!(p.len()));
     }
     let mut out = serde_json::to_vec(&header)?;
     out.push(b'\n');

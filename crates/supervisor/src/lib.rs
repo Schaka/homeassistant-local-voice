@@ -109,6 +109,7 @@ const OUTPUT_DRAIN: Duration = Duration::from_secs(1);
 async fn terminate(name: &str, child: &mut Child) {
     if let Some(id) = child.id() {
         let pid = Pid::from_raw(i32::try_from(id).unwrap_or(i32::MAX));
+        #[expect(clippy::let_underscore_must_use, reason = "a child that already ended needs no signal")]
         let _ = kill(pid, Signal::SIGTERM);
         if tokio::time::timeout(STOP_GRACE, child.wait()).await.is_ok() {
             tracing::info!("[{name}] stopped");
@@ -116,6 +117,7 @@ async fn terminate(name: &str, child: &mut Child) {
         }
         tracing::warn!("[{name}] did not stop in {STOP_GRACE:?}, killing it");
     }
+    #[expect(clippy::let_underscore_must_use, reason = "a child that already ended needs no kill")]
     let _ = child.kill().await;
 }
 

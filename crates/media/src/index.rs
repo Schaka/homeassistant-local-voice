@@ -101,7 +101,7 @@ impl Index {
     }
 
     pub fn get(&self, id: &str) -> Option<&Entry> {
-        self.by_id.get(id).map(|&i| &self.entries[i])
+        self.by_id.get(id).and_then(|&i| self.entries.get(i))
     }
 
     pub fn count(&self, kind: Kind) -> usize {
@@ -115,8 +115,9 @@ impl Index {
         }
         match self.by_id.get(&entry.id) {
             Some(&i) => {
-                self.entries[i] = entry;
-                self.vectors[i * self.dims..(i + 1) * self.dims].copy_from_slice(vector);
+                let (slot, row) = self.entries.get_mut(i).zip(self.vectors.chunks_exact_mut(self.dims).nth(i)).context("the index of the library is not consistent")?;
+                *slot = entry;
+                row.copy_from_slice(vector);
             }
             None => {
                 self.by_id.insert(entry.id.clone(), self.entries.len());
@@ -133,9 +134,9 @@ impl Index {
         let before = self.entries.len();
         let mut entries = Vec::with_capacity(before);
         let mut vectors = Vec::with_capacity(self.vectors.len());
-        for (i, e) in self.entries.drain(..).enumerate() {
+        for (e, row) in self.entries.drain(..).zip(self.vectors.chunks_exact(self.dims)) {
             if !gone.contains(e.id.as_str()) {
-                vectors.extend_from_slice(&self.vectors[i * self.dims..(i + 1) * self.dims]);
+                vectors.extend_from_slice(row);
                 entries.push(e);
             }
         }
@@ -151,14 +152,15 @@ impl Index {
         if query.len() != self.dims || limit == 0 {
             return Vec::new();
         }
-        let mut scored: Vec<(usize, f32)> = self.vectors.chunks_exact(self.dims).map(|v| embed::dot(v, query)).enumerate().filter(|(i, _)| keep(&self.entries[*i])).collect();
-        let by_score = |a: &(usize, f32), b: &(usize, f32)| b.1.total_cmp(&a.1);
+        let rows = self.entries.iter().zip(self.vectors.chunks_exact(self.dims));
+        let mut scored: Vec<(&Entry, f32)> = rows.filter(|(entry, _)| keep(entry)).map(|(entry, v)| (entry, embed::dot(v, query))).collect();
+        let by_score = |a: &(&Entry, f32), b: &(&Entry, f32)| b.1.total_cmp(&a.1);
         if scored.len() > limit {
             scored.select_nth_unstable_by(limit - 1, by_score);
             scored.truncate(limit);
         }
         scored.sort_by(by_score);
-        scored.into_iter().map(|(i, score)| Hit { entry: self.entries[i].clone(), score }).collect()
+        scored.into_iter().map(|(entry, score)| Hit { entry: entry.clone(), score }).collect()
     }
 
     pub fn save(&self, dir: &Path, fingerprint: &str) -> Result<()> {

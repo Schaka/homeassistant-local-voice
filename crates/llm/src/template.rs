@@ -98,7 +98,7 @@ mod tests {
     fn patched(family: Family, t: &str) -> String {
         match patch(family, t) {
             Outcome::Patched(p) => p,
-            other => panic!("{family:?}: {other:?}"),
+            other @ (Outcome::NotNeeded | Outcome::NoMatch(_)) => panic!("{family:?}: {other:?}"),
         }
     }
 
@@ -140,6 +140,6 @@ mod tests {
         let t = assistant_hub_base::gguf::metadata_string(std::path::Path::new(&path), "tokenizer.chat_template").unwrap().expect("template in the GGUF");
         let p = patched(family, &t);
         let start = p.rfind("add_generation_prompt").unwrap();
-        println!("{}", &p[start..]);
+        println!("{}", p.get(start..).unwrap_or_default());
     }
 }

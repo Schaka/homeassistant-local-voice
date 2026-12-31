@@ -65,13 +65,13 @@ pub struct Pick {
 }
 
 fn text(v: &Value) -> Option<String> {
-    if let Some(s) = v["simpleText"].as_str() {
+    if let Some(s) = at(v, "/simpleText").as_str() {
         return Some(s.to_owned());
     }
-    if let Some(s) = v["content"].as_str() {
+    if let Some(s) = at(v, "/content").as_str() {
         return Some(s.to_owned());
     }
-    let runs = v["runs"].as_array()?;
+    let runs = at(v, "/runs").as_array()?;
     Some(runs.iter().filter_map(|r| r["text"].as_str()).collect())
 }
 
@@ -96,47 +96,53 @@ fn find_all<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
             }
         }
         Value::Array(list) => list.iter().for_each(|c| find_all(c, key, out)),
-        _ => {}
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
 }
 
+/// The field at `path` (`/a/b`) of an answer, or null if the answer does not have it.
+fn at<'a>(v: &'a Value, path: &str) -> &'a Value {
+    v.pointer(path).unwrap_or(&Value::Null)
+}
+
 fn video_renderer(v: &Value) -> Option<Video> {
-    let id = v["videoId"].as_str()?.to_owned();
-    let duration_secs = text(&v["lengthText"]).and_then(|s| parse_duration(&s));
-    let live = v["badges"].as_array().into_iter().flatten().any(|b| b["metadataBadgeRenderer"]["style"] == "BADGE_STYLE_TYPE_LIVE_NOW")
-        || v["thumbnailOverlays"].as_array().into_iter().flatten().any(|o| o["thumbnailOverlayTimeStatusRenderer"]["style"] == "LIVE");
-    let url = v["navigationEndpoint"]["commandMetadata"]["webCommandMetadata"]["url"].as_str().unwrap_or("");
-    let short = !v["navigationEndpoint"]["reelWatchEndpoint"].is_null() || url.starts_with("/shorts/") || duration_secs.is_some_and(|d| d <= SHORT_SECS);
+    let id = at(v, "/videoId").as_str()?.to_owned();
+    let duration_secs = text(at(v, "/lengthText")).and_then(|s| parse_duration(&s));
+    let live = v.pointer("/badges").and_then(Value::as_array).into_iter().flatten().any(|b| at(b, "/metadataBadgeRenderer/style") == "BADGE_STYLE_TYPE_LIVE_NOW")
+        || v.pointer("/thumbnailOverlays").and_then(Value::as_array).into_iter().flatten().any(|o| at(o, "/thumbnailOverlayTimeStatusRenderer/style") == "LIVE");
+    let url = v.pointer("/navigationEndpoint/commandMetadata/webCommandMetadata/url").and_then(Value::as_str).unwrap_or("");
+    let short = !at(v, "/navigationEndpoint/reelWatchEndpoint").is_null() || url.starts_with("/shorts/") || duration_secs.is_some_and(|d| d <= SHORT_SECS);
     Some(Video {
         id,
-        title: text(&v["title"]).unwrap_or_default(),
-        channel: text(&v["ownerText"]).or_else(|| text(&v["longBylineText"])).unwrap_or_default(),
+        title: text(at(v, "/title")).unwrap_or_default(),
+        channel: text(at(v, "/ownerText")).or_else(|| text(at(v, "/longBylineText"))).unwrap_or_default(),
         duration_secs,
         live,
-        upcoming: !v["upcomingEventData"].is_null(),
+        upcoming: !at(v, "/upcomingEventData").is_null(),
         short,
     })
 }
 
 /// The newer "lockup" layout, used for upload lists and some search results.
 fn lockup(v: &Value) -> Option<Video> {
-    if v["contentType"] != "LOCKUP_CONTENT_TYPE_VIDEO" {
+    if at(v, "/contentType") != "LOCKUP_CONTENT_TYPE_VIDEO" {
         return None;
     }
-    let id = v["contentId"].as_str()?.to_owned();
-    let meta = &v["metadata"]["lockupMetadataViewModel"];
+    let id = at(v, "/contentId").as_str()?.to_owned();
+    let meta = at(v, "/metadata/lockupMetadataViewModel");
     let mut badges = Vec::new();
-    find_all(&v["contentImage"], "thumbnailBadgeViewModel", &mut badges);
-    let badge_texts: Vec<String> = badges.iter().filter_map(|b| b["text"].as_str().map(str::to_uppercase)).collect();
+    find_all(at(v, "/contentImage"), "thumbnailBadgeViewModel", &mut badges);
+    let badge_texts: Vec<String> = badges.iter().filter_map(|b| at(b, "/text").as_str().map(str::to_uppercase)).collect();
     let mut parts = Vec::new();
-    find_all(&meta["metadata"], "metadataParts", &mut parts);
-    let part_texts: Vec<String> = parts.iter().filter_map(|p| p.as_array()).flatten().filter_map(|p| p["text"]["content"].as_str().map(str::to_owned)).collect();
+    find_all(at(meta, "/metadata"), "metadataParts", &mut parts);
+    let part_texts: Vec<String> =
+        parts.iter().filter_map(|p| p.as_array()).flatten().filter_map(|p| p.pointer("/text/content").and_then(Value::as_str).map(str::to_owned)).collect();
     let duration_secs = badge_texts.iter().find_map(|t| parse_duration(t));
     let upcoming =
         badge_texts.iter().any(|t| t.contains("UPCOMING") || t.contains("PREMIERE")) || part_texts.iter().any(|t| t.starts_with("Premieres") || t.starts_with("Scheduled"));
     Some(Video {
         id,
-        title: text(&meta["title"]).unwrap_or_default(),
+        title: text(at(meta, "/title")).unwrap_or_default(),
         channel: part_texts.first().cloned().unwrap_or_default(),
         duration_secs,
         live: badge_texts.iter().any(|t| t == "LIVE"),
@@ -147,20 +153,20 @@ fn lockup(v: &Value) -> Option<Video> {
 
 fn channel_renderer(v: &Value) -> Option<Channel> {
     Some(Channel {
-        id: v["channelId"].as_str()?.to_owned(),
-        title: text(&v["title"]).unwrap_or_default(),
-        handle: v["navigationEndpoint"]["browseEndpoint"]["canonicalBaseUrl"].as_str().unwrap_or("").trim_start_matches('/').to_owned(),
+        id: at(v, "/channelId").as_str()?.to_owned(),
+        title: text(at(v, "/title")).unwrap_or_default(),
+        handle: v.pointer("/navigationEndpoint/browseEndpoint/canonicalBaseUrl").and_then(Value::as_str).unwrap_or("").trim_start_matches('/').to_owned(),
     })
 }
 
 fn section_items(sections: &Value) -> impl Iterator<Item = &Value> {
-    sections.as_array().into_iter().flatten().filter_map(|s| s["itemSectionRenderer"]["contents"].as_array()).flatten()
+    sections.as_array().into_iter().flatten().filter_map(|s| s.pointer("/itemSectionRenderer/contents").and_then(Value::as_array)).flatten()
 }
 
 /// Channels and videos of a search answer, in YouTube's order. Shelves (Shorts,
 /// "people also watched") are skipped.
 pub fn parse_search(answer: &Value) -> Vec<Item> {
-    let sections = &answer["contents"]["twoColumnSearchResultsRenderer"]["primaryContents"]["sectionListRenderer"]["contents"];
+    let sections = at(answer, "/contents/twoColumnSearchResultsRenderer/primaryContents/sectionListRenderer/contents");
     section_items(sections)
         .filter_map(|item| {
             if let Some(v) = item.get("videoRenderer") {
@@ -179,15 +185,15 @@ pub fn parse_search(answer: &Value) -> Vec<Item> {
 /// Videos of an uploads playlist (browse `VLUULF...`), newest first.
 pub fn parse_uploads(answer: &Value) -> Vec<Video> {
     let mut out = Vec::new();
-    for tab in answer["contents"]["twoColumnBrowseResultsRenderer"]["tabs"].as_array().into_iter().flatten() {
-        let sections = &tab["tabRenderer"]["content"]["sectionListRenderer"]["contents"];
+    for tab in answer.pointer("/contents/twoColumnBrowseResultsRenderer/tabs").and_then(Value::as_array).into_iter().flatten() {
+        let sections = at(tab, "/tabRenderer/content/sectionListRenderer/contents");
         for item in section_items(sections) {
             if let Some(l) = item.get("lockupViewModel") {
                 out.extend(lockup(l));
             } else if let Some(p) = item.get("playlistVideoRenderer") {
                 out.extend(video_renderer(p));
-            } else if let Some(list) = item["playlistVideoListRenderer"]["contents"].as_array() {
-                out.extend(list.iter().filter_map(|i| video_renderer(&i["playlistVideoRenderer"])));
+            } else if let Some(list) = item.pointer("/playlistVideoListRenderer/contents").and_then(Value::as_array) {
+                out.extend(list.iter().filter_map(|i| video_renderer(at(i, "/playlistVideoRenderer"))));
             }
         }
     }
@@ -220,8 +226,11 @@ pub fn analyze(query: &str) -> (String, bool) {
     let q = query.trim().trim_end_matches(['.', '!', '?']).trim();
     let lower = q.to_lowercase();
     for prefix in ["some ", "any "] {
-        if lower.starts_with(prefix) {
-            return (q[prefix.len()..].trim().to_owned(), true);
+        // Cut `q` itself: its length in bytes can differ from that of `lower`.
+        if let Some((head, rest)) = q.split_at_checked(prefix.len())
+            && head.eq_ignore_ascii_case(prefix)
+        {
+            return (rest.trim().to_owned(), true);
         }
     }
     let genre = [" music", " mix", " radio", " playlist", " beats"].iter().any(|s| lower.ends_with(s));
@@ -255,7 +264,7 @@ pub fn pick_from_search(items: &[Item], genre: bool) -> Option<(Kind, &Video)> {
     let videos = || {
         items.iter().filter_map(|i| match i {
             Item::Video(v) if playable(v) => Some(v),
-            _ => None,
+            Item::Video(_) | Item::Channel(_) => None,
         })
     };
     if genre && let Some(v) = videos().find(|v| v.live || v.duration_secs.is_some_and(|d| d >= LONG_MIX_SECS)) {

@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 
 use crate::search::{self, SearchBackend};
 
-pub const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+const LATEST_PROTOCOL: &str = "2025-06-18";
+pub const PROTOCOL_VERSIONS: &[&str] = &[LATEST_PROTOCOL, "2025-03-26", "2024-11-05"];
 
 #[derive(Clone, Default)]
 pub struct Tools {
@@ -56,7 +57,7 @@ impl Tools {
                 if query.is_empty() {
                     return tool_error("query is empty");
                 }
-                let count = args["max_results"].as_u64().map_or(3, |n| n.clamp(1, 5)) as usize;
+                let count = usize::try_from(args.pointer("/max_results").and_then(Value::as_u64).map_or(3, |n| n.clamp(1, 5))).unwrap_or(3);
                 // Add the year for recency questions. The log shows the query as sent.
                 let query = search::with_year(query, search::current_year());
                 match backend.search(query.clone(), count).await {
@@ -84,7 +85,7 @@ impl Tools {
         let result = match method {
             "initialize" => {
                 let asked = params["protocolVersion"].as_str().unwrap_or("");
-                let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).unwrap_or(&PROTOCOL_VERSIONS[0]);
+                let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).unwrap_or(&LATEST_PROTOCOL);
                 json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},

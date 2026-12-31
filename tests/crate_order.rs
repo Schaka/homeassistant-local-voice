@@ -4,6 +4,8 @@
 //! refuses a dependency that is no cycle but that the table does not allow, such as speech
 //! on the LLM. This file owns the table. `docs/architecture.md` shows it.
 
+#![expect(clippy::unwrap_used, reason = "a test reports a failure by a panic")]
+
 use std::path::{Path, PathBuf};
 
 /// One group: its name, which is the name of its crate, its modules, and the groups that it may use.

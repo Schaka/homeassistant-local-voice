@@ -181,6 +181,7 @@ fn writable_dir(dir: &Path) -> bool {
 fn tempfile_probe(dir: &Path) -> bool {
     let probe = dir.join(".write-test");
     let ok = std::fs::write(&probe, b"").is_ok();
+    #[expect(clippy::let_underscore_must_use, reason = "the probe file is only a write test")]
     let _ = std::fs::remove_file(&probe);
     ok
 }
@@ -244,6 +245,7 @@ pub async fn llamacpp_spec(cfg: &LlmConfig, slot_cache: bool, starts: Arc<Atomic
     let mut env = Vec::new();
     let mut offline = false;
     if let LlmSource::HfRepo(repo) = &cfg.source {
+        #[expect(clippy::let_underscore_must_use, reason = "llama-server reports a cache folder that it cannot use")]
         let _ = std::fs::create_dir_all(&cfg.hf_cache_dir);
         env.push((s("LLAMA_CACHE"), cfg.hf_cache_dir.display().to_string()));
         offline = is_cached(cfg, repo).await;
@@ -610,7 +612,7 @@ mod tests {
         let written = std::fs::read_to_string(&spec.args[at + 1]).unwrap();
         assert!(written.contains("messages[-1].role == 'tool'"), "{written}");
         assert!(spec.args[at + 1].ends_with("chat-template-spec-template-ok.jinja"));
-        let _ = std::fs::remove_file(&spec.args[at + 1]);
+        std::fs::remove_file(&spec.args[at + 1]).unwrap();
     }
 
     #[tokio::test]

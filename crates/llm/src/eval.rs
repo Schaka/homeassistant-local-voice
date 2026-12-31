@@ -226,8 +226,11 @@ impl Summary {
         };
         let median = match times.len() {
             0 => 0.0,
-            n if n % 2 == 1 => times[n / 2],
-            n => (times[n / 2 - 1] + times[n / 2]) / 2.0,
+            n => {
+                let upper = times.get(n / 2).copied().unwrap_or_default();
+                let lower = times.get((n - 1) / 2).copied().unwrap_or_default();
+                (lower + upper) / 2.0
+            }
         };
         let prompt_ms: f64 = samples.iter().map(|s| s.prompt_ms).sum();
         let predicted_ms: f64 = samples.iter().map(|s| s.predicted_ms).sum();
@@ -273,7 +276,7 @@ impl Client {
     async fn model(&self) -> String {
         let got = async {
             let v: Value = self.auth(self.http.get(format!("{}/models", self.base))).send().await?.error_for_status()?.json().await?;
-            Ok::<_, anyhow::Error>(v["data"][0]["id"].as_str().map(str::to_owned))
+            Ok::<_, anyhow::Error>(v.pointer("/data/0/id").and_then(Value::as_str).map(str::to_owned))
         }
         .await;
         got.ok().flatten().unwrap_or_else(|| "local".to_owned())
@@ -309,10 +312,10 @@ fn check_tools(q: &Question, calls: &[(String, Value)]) -> Vec<String> {
             Some((n, _)) if *n != want.name => {}
             Some((_, args)) => {
                 for (key, text) in &want.args {
-                    let value = match &args[key] {
+                    let value = match args.get(key).unwrap_or(&Value::Null) {
                         Value::String(s) => s.clone(),
                         Value::Null => String::new(),
-                        other => other.to_string(),
+                        other @ (Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_)) => other.to_string(),
                     };
                     if !contains(&value, text) {
                         reasons.push(format!("argument {key}={value:?} lacks {text:?}"));
@@ -372,7 +375,7 @@ impl Timings {
         self.prompt_ms += t["prompt_ms"].as_f64().unwrap_or(0.0);
         self.predicted_n += t["predicted_n"].as_u64().unwrap_or(0);
         self.predicted_ms += t["predicted_ms"].as_f64().unwrap_or(0.0);
-        self.cached += resp["usage"]["prompt_tokens_details"]["cached_tokens"].as_u64().or_else(|| t["cache_n"].as_u64()).unwrap_or(0);
+        self.cached += resp.pointer("/usage/prompt_tokens_details/cached_tokens").and_then(Value::as_u64).or_else(|| t.pointer("/cache_n").and_then(Value::as_u64)).unwrap_or(0);
     }
 }
 
@@ -407,7 +410,7 @@ async fn run_question(client: &Client, fx: &Fixture, q: &Question, repeat: usize
             }
         };
         timings.add(&resp);
-        let msg = &resp["choices"][0]["message"];
+        let msg = resp.pointer("/choices/0/message").unwrap_or(&Value::Null);
         let wanted: Vec<Value> = msg["tool_calls"].as_array().cloned().unwrap_or_default();
         if wanted.is_empty() {
             answer = msg["content"].as_str().unwrap_or("").to_owned();
@@ -416,8 +419,8 @@ async fn run_question(client: &Client, fx: &Fixture, q: &Question, repeat: usize
         // Home Assistant sends the text and the tool calls back, never the thinking.
         messages.push(json!({"role": "assistant", "content": msg["content"].as_str().unwrap_or(""), "tool_calls": wanted}));
         for (i, call) in wanted.iter().enumerate() {
-            let name = call["function"]["name"].as_str().unwrap_or("").to_owned();
-            let raw = call["function"]["arguments"].as_str().unwrap_or("{}");
+            let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("").to_owned();
+            let raw = call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or("{}");
             let args = serde_json::from_str::<Value>(raw).unwrap_or_else(|_| {
                 tool_error = true;
                 reasons.push(format!("the arguments of {name} are no JSON: {raw}"));

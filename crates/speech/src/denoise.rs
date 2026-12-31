@@ -147,7 +147,7 @@ pub fn run_frames(samples: &[f32], frame: usize, delay: usize, mut process: impl
 
 /// 16-bit PCM for the debug recordings, with clipping.
 pub fn to_i16(samples: &[f32]) -> Vec<i16> {
-    samples.iter().map(|&s| (s * 32768.0).round().clamp(-32768.0, 32767.0) as i16).collect()
+    samples.iter().map(|&s| assistant_hub_base::audio::round_i16(f64::from(s * 32768.0))).collect()
 }
 
 #[cfg(test)]

@@ -439,6 +439,7 @@ async fn pump(resp: reqwest::Response, tx: &Sender, hold_calls: bool) -> Pumped 
                 }
             }
             Some(Err(err)) => {
+                #[expect(clippy::let_underscore_must_use, reason = "the client that left gets no error")]
                 let _ = tx.send(Err(std::io::Error::other(err))).await;
                 out.end = End::UpstreamError;
                 return out;
@@ -485,7 +486,9 @@ fn add_call_delta(calls: &mut Vec<ToolCall>, delta: CallDelta) {
     while calls.len() <= delta.index {
         calls.push(ToolCall::default());
     }
-    let call = &mut calls[delta.index];
+    let Some(call) = calls.get_mut(delta.index) else {
+        return;
+    };
     if let Some(id) = delta.id {
         call.id = id;
     }
@@ -500,15 +503,15 @@ fn reply_calls(body: &[u8]) -> Vec<ToolCall> {
     let Ok(v) = serde_json::from_slice::<Value>(body) else {
         return Vec::new();
     };
-    v["choices"][0]["message"]["tool_calls"]
-        .as_array()
+    v.pointer("/choices/0/message/tool_calls")
+        .and_then(Value::as_array)
         .map(|calls| {
             calls
                 .iter()
                 .map(|c| ToolCall {
                     id: c["id"].as_str().unwrap_or_default().to_owned(),
-                    name: c["function"]["name"].as_str().unwrap_or_default().to_owned(),
-                    arguments: c["function"]["arguments"].as_str().unwrap_or_default().to_owned(),
+                    name: c.pointer("/function/name").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                    arguments: c.pointer("/function/arguments").and_then(Value::as_str).unwrap_or_default().to_owned(),
                 })
                 .collect()
         })
@@ -524,7 +527,7 @@ fn classify(event: &[u8]) -> EventInfo {
         let Ok(v) = serde_json::from_slice::<Value>(data.trim_ascii()) else {
             continue;
         };
-        let Some(choice) = v["choices"].get(0) else {
+        let Some(choice) = v.pointer("/choices/0") else {
             continue;
         };
         let delta = &choice["delta"];
@@ -535,8 +538,8 @@ fn classify(event: &[u8]) -> EventInfo {
             info.calls.push(CallDelta {
                 index: c["index"].as_u64().and_then(|i| usize::try_from(i).ok()).unwrap_or(0),
                 id: c["id"].as_str().map(str::to_owned),
-                name: c["function"]["name"].as_str().map(str::to_owned),
-                arguments: c["function"]["arguments"].as_str().unwrap_or_default().to_owned(),
+                name: c.pointer("/function/name").and_then(Value::as_str).map(str::to_owned),
+                arguments: c.pointer("/function/arguments").and_then(Value::as_str).unwrap_or_default().to_owned(),
             });
         }
     }
@@ -548,11 +551,17 @@ fn reply_is_empty(body: &[u8]) -> bool {
     let Ok(v) = serde_json::from_slice::<Value>(body) else {
         return false;
     };
-    let Some(choice) = v["choices"].get(0) else {
+    let Some(choice) = v.pointer("/choices/0") else {
         return false;
     };
     let message = &choice["message"];
     message["content"].as_str().is_none_or(|s| s.trim().is_empty()) && message["tool_calls"].as_array().is_none_or(Vec::is_empty)
+}
+
+/// Splits `text` in front of the first `mark` that starts a line.
+fn split_at_line_start<'a>(text: &'a str, mark: &str) -> Option<(&'a str, &'a str)> {
+    let at = text.match_indices(mark).map(|(at, _)| at).find(|&at| at == 0 || text.get(..at).is_some_and(|before| before.ends_with('\n')))?;
+    text.split_at_checked(at)
 }
 
 /// The request body with `chat_template_kwargs.enable_thinking` off. `None`
@@ -584,19 +593,22 @@ fn area_to_user_message(body: &[u8]) -> Option<Bytes> {
         let Some(text) = m["content"].as_str() else {
             continue;
         };
-        let Some(start) = text.find(MARK).filter(|i| *i == 0 || text.as_bytes()[i - 1] == b'\n') else {
+        let Some((before, after)) = split_at_line_start(text, MARK) else {
             continue;
         };
-        let end = text[start..].find('\n').map_or(text.len(), |n| start + n + 1);
-        line = Some(text[start..end].trim_end().to_owned());
-        m["content"] = Value::String(format!("{}{}", &text[..start], &text[end..]));
+        let (found, rest) = after.split_once('\n').unwrap_or((after, ""));
+        line = Some(found.trim_end().to_owned());
+        let content = format!("{before}{rest}");
+        if let Some(object) = m.as_object_mut() {
+            object.insert("content".to_owned(), Value::String(content));
+        }
         break;
     }
     let line = line?;
     // Put it in front of the last user message. Without a user message, the request stays as sent.
     let user = messages.iter_mut().rev().find(|m| m["role"] == "user")?;
-    let text = user["content"].as_str()?.to_owned();
-    user["content"] = Value::String(format!("({line})\n{text}"));
+    let text = user.get("content")?.as_str()?.to_owned();
+    user.as_object_mut()?.insert("content".to_owned(), Value::String(format!("({line})\n{text}")));
     serde_json::to_vec(&v).ok().map(Bytes::from)
 }
 

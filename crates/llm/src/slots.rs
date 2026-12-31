@@ -69,20 +69,23 @@ async fn move_with_sidecars(dir: &std::path::Path, from: &str, to: &str) -> Resu
     for old in sidecars(dir, to).await {
         // `from` itself starts with `to.` when it is `to.tmp`.
         if old != from && !old.starts_with(&from_prefix) {
+            #[expect(clippy::let_underscore_must_use, reason = "a file that is already gone needs no removal")]
             let _ = tokio::fs::remove_file(dir.join(old)).await;
         }
     }
     tokio::fs::rename(dir.join(from), dir.join(to)).await?;
     for name in sidecars(dir, from).await {
-        let suffix = &name[from.len()..];
+        let suffix = name.strip_prefix(from).unwrap_or_default();
         tokio::fs::rename(dir.join(&name), dir.join(format!("{to}{suffix}"))).await?;
     }
     Ok(())
 }
 
 async fn remove_with_sidecars(dir: &std::path::Path, file: &str) {
+    #[expect(clippy::let_underscore_must_use, reason = "a file that is already gone needs no removal")]
     let _ = tokio::fs::remove_file(dir.join(file)).await;
     for name in sidecars(dir, file).await {
+        #[expect(clippy::let_underscore_must_use, reason = "a file that is already gone needs no removal")]
         let _ = tokio::fs::remove_file(dir.join(name)).await;
     }
 }
@@ -151,7 +154,7 @@ impl SlotCache {
     }
 
     async fn healthy(&self) -> bool {
-        self.call("/health", None, Duration::from_secs(10)).await.is_ok_and(|v| v["status"] == "ok")
+        self.call("/health", None, Duration::from_secs(10)).await.is_ok_and(|v| v.pointer("/status").and_then(Value::as_str) == Some("ok"))
     }
 
     /// The most recently used slot with an Assist-sized prompt, or None while
@@ -186,7 +189,11 @@ impl SlotCache {
         let tmp = format!("{file}.tmp");
         let res = self.call(&format!("/slots/{id}?action=save"), Some(json!({"filename": tmp})), Duration::from_secs(120)).await?;
         move_with_sidecars(&self.dir, &tmp, &file).await?;
-        tracing::info!("prompt cache: saved slot {id}, {} tokens, {:.0} ms", res["n_saved"], res["timings"]["save_ms"].as_f64().unwrap_or(0.0));
+        tracing::info!(
+            "prompt cache: saved slot {id}, {} tokens, {:.0} ms",
+            res.pointer("/n_saved").unwrap_or(&serde_json::Value::Null),
+            res.pointer("/timings/save_ms").and_then(serde_json::Value::as_f64).unwrap_or(0.0)
+        );
         Ok(slot["id_task"].as_i64())
     }
 
@@ -206,7 +213,11 @@ impl SlotCache {
             )
             .await
         {
-            Ok(res) => tracing::info!("prompt cache: restored {} tokens into slot 0, {:.0} ms", res["n_restored"], res["timings"]["restore_ms"].as_f64().unwrap_or(0.0)),
+            Ok(res) => tracing::info!(
+                "prompt cache: restored {} tokens into slot 0, {:.0} ms",
+                res.pointer("/n_restored").unwrap_or(&serde_json::Value::Null),
+                res.pointer("/timings/restore_ms").and_then(serde_json::Value::as_f64).unwrap_or(0.0)
+            ),
             // The engine stopped during the restore, for example at a
             // restart. That says nothing about the file, and the next start
             // restores it.
@@ -268,7 +279,7 @@ impl SlotCache {
             }
             next_save = Instant::now() + self.save_every;
             match self.pick_slot().await {
-                Ok(Some(slot)) if slot["id_task"].as_i64() != last_task => match self.save(&slot).await {
+                Ok(Some(slot)) if slot.pointer("/id_task").and_then(Value::as_i64) != last_task => match self.save(&slot).await {
                     Ok(task) => last_task = task,
                     Err(err) => tracing::warn!("prompt cache: save failed: {err}"),
                 },

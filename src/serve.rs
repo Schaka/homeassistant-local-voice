@@ -83,7 +83,7 @@ fn choose_speech_devices(cfg: &mut Config) {
         tracing::info!("no Vulkan GPU found, STT and TTS run on the CPU");
     }
     if cfg.stt.device.is_none() {
-        cfg.stt.device = Some(if on_gpu { gpus[0].clone() } else { "cpu".to_owned() });
+        cfg.stt.device = Some(gpus.first().cloned().unwrap_or_else(|| "cpu".to_owned()));
     }
     if cfg.tts.backend == TtsBackend::Auto {
         cfg.tts.backend = if on_gpu { TtsBackend::Vulkan } else { TtsBackend::Cpu };
@@ -215,12 +215,15 @@ async fn run(cfg: Config) -> Result<bool> {
     shutdown.cancel();
     // Save the prompt cache while llama-server still runs (about 0.3 s).
     if let Some(cache) = slot_cache {
+        #[expect(clippy::let_underscore_must_use, reason = "the server stops also when this part takes too long")]
         let _ = tokio::time::timeout(Duration::from_secs(8), cache.save_now()).await;
     }
     children.cancel();
     for task in supervised {
+        #[expect(clippy::let_underscore_must_use, reason = "the server stops also when this part takes too long")]
         let _ = tokio::time::timeout(Duration::from_secs(8), task).await;
     }
+    #[expect(clippy::let_underscore_must_use, reason = "the server stops also when this part takes too long")]
     let _ = tokio::time::timeout(Duration::from_secs(2), server).await;
     Ok(gpu_lost.is_cancelled())
 }
@@ -233,7 +236,7 @@ mod tests {
         let log = now.strftime("%Y-%m-%dT%H:%M:%S%.6f%:z").to_string();
         // 2026-11-22T12:00:00.123456+01:00
         assert_eq!(log.len(), 32, "{log}");
-        assert_eq!(&log[19..20], ".", "{log}");
+        assert_eq!(log.get(19..20), Some("."), "{log}");
         let stem = now.strftime("%Y%m%d-%H%M%S-%3f").to_string();
         // 20261122-120000-123
         assert_eq!(stem.len(), 19, "{stem}");

@@ -13,7 +13,7 @@ use assistant_hub_search::config::{SearchConfig, YoutubeConfig};
 use assistant_hub_speech::config::{SttConfig, TtsConfig};
 
 #[derive(Debug, Clone)]
-pub struct Config {
+pub(crate) struct Config {
     pub listen: SocketAddr,
     /// llama-server binary. It also lists the Vulkan GPUs at start (gpu.rs).
     pub llama_server: PathBuf,
@@ -27,7 +27,7 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn from_env(env: &Env) -> Result<Self> {
+    pub(crate) fn from_env(env: &Env) -> Result<Self> {
         let bind: IpAddr = env.var_or("BIND_ADDRESS", "0.0.0.0").parse().context("invalid BIND_ADDRESS")?;
         Ok(Self {
             listen: SocketAddr::new(bind, env.parse_num("PORT", 10300u16)?),

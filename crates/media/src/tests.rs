@@ -31,7 +31,7 @@ impl Embedder for FakeEmbedder {
                     if matches!(w.as_str(), "task" | "search" | "result" | "query" | "title" | "text") {
                         continue;
                     }
-                    v[(index::fnv1a(&w) % DIMS as u64) as usize] += 1.0;
+                    v[usize::try_from(index::fnv1a(&w) % DIMS as u64).unwrap()] += 1.0;
                 }
                 v[0] += 0.05; // never all zero
                 embed::normalize(&v)
@@ -277,7 +277,7 @@ async fn websocket_changes_reach_the_index() {
             if head.starts_with("GET /socket") {
                 let auth = auth.clone();
                 tokio::spawn(async move {
-                    #[allow(clippy::result_large_err)] // tungstenite fixes the signature
+                    #[expect(clippy::result_large_err, reason = "tungstenite fixes the signature")]
                     let cb = |req: &tokio_tungstenite::tungstenite::handshake::server::Request, resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
                         *auth.lock().unwrap() = req.headers()["Authorization"].to_str().unwrap().to_owned();
                         Ok(resp)
@@ -291,6 +291,7 @@ async fn websocket_changes_reach_the_index() {
                 let app = Router::new().route("/Items", get(items)).with_state(app_fake.clone());
                 tokio::spawn(async move {
                     let svc = hyper_util::service::TowerToHyperService::new(app);
+                    #[expect(clippy::let_underscore_must_use, reason = "a client that leaves ends its connection with an error")]
                     let _ = hyper::server::conn::http1::Builder::new().serve_connection(hyper_util::rt::TokioIo::new(stream), svc).await;
                 });
             }
@@ -314,6 +315,7 @@ async fn websocket_changes_reach_the_index() {
         }
     }
     cancel.cancel();
+    #[expect(clippy::let_underscore_must_use, reason = "the task was aborted")]
     let _ = task.await;
     assert!(ok, "the WebSocket change was not applied");
     assert!(auth_seen.lock().unwrap().contains("Token=\"key\""));

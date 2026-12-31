@@ -56,12 +56,12 @@ fn level(line: &str) -> Level {
 
 /// The last debug lines of one run of a child.
 #[derive(Clone, Default)]
-pub struct Tail(Arc<Mutex<VecDeque<String>>>);
+pub(crate) struct Tail(Arc<Mutex<VecDeque<String>>>);
 
 impl Tail {
     fn push(&self, line: &str) {
         let line = match line.char_indices().nth(TAIL_LINE_CHARS) {
-            Some((cut, _)) => format!("{}…", &line[..cut]),
+            Some((cut, _)) => format!("{}…", line.get(..cut).unwrap_or(line)),
             None => line.to_owned(),
         };
         let mut lines = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -72,7 +72,7 @@ impl Tail {
     }
 
     /// Logs the kept lines as warnings and empties the tail.
-    pub fn report(&self, name: &str) {
+    pub(crate) fn report(&self, name: &str) {
         let lines: Vec<String> = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain(..).collect();
         if lines.is_empty() {
             return;
@@ -86,7 +86,7 @@ impl Tail {
 
 /// Reads `pipe` line by line until it closes and logs each line. It must
 /// read to the end: a child that writes to a full pipe blocks.
-pub fn forward(name: String, pipe: impl AsyncRead + Unpin + Send + 'static, tail: Tail) -> JoinHandle<()> {
+pub(crate) fn forward(name: String, pipe: impl AsyncRead + Unpin + Send + 'static, tail: Tail) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut reader = BufReader::new(pipe);
         let mut buf = Vec::new();

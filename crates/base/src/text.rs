@@ -27,7 +27,7 @@ pub fn trigrams(s: &str) -> std::collections::HashSet<[char; 3]> {
         return std::collections::HashSet::new();
     }
     let padded: Vec<char> = format!("  {} ", words.join(" ")).chars().collect();
-    padded.windows(3).map(|w| [w[0], w[1], w[2]]).collect()
+    padded.windows(3).filter_map(|w| w.first_chunk::<3>().copied()).collect()
 }
 
 /// Share of common trigrams (Jaccard index) from 0 to 1. It is high for

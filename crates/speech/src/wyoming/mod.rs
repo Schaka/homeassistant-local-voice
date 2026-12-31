@@ -80,9 +80,9 @@ pub fn info(stt_model_name: &str, tts_voice: &str, tts_languages: &[String]) -> 
 fn format_of(data: &serde_json::Map<String, Value>, fallback: Format) -> Format {
     let get = |k: &str| data.get(k).and_then(Value::as_u64);
     Format {
-        rate: get("rate").map_or(fallback.rate, |v| v as u32),
-        width: get("width").map_or(fallback.width, |v| v as u16),
-        channels: get("channels").map_or(fallback.channels, |v| v as u16),
+        rate: get("rate").and_then(|v| u32::try_from(v).ok()).unwrap_or(fallback.rate),
+        width: get("width").and_then(|v| u16::try_from(v).ok()).unwrap_or(fallback.width),
+        channels: get("channels").and_then(|v| u16::try_from(v).ok()).unwrap_or(fallback.channels),
     }
 }
 
@@ -227,15 +227,11 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, voice: Arc<Voic
                     };
                     let (fmt, pcm) = audio::parse_wav(&wav)?;
                     tracing::info!("TTS: {} chars -> {} Hz/{}-bit/{}ch (voice={voice_name:?})", text.chars().count(), fmt.rate, fmt.width * 8, fmt.channels);
-                    let audio_data = json!({"rate": fmt.rate, "width": fmt.width, "channels": fmt.channels});
-                    let mut start = audio_data.clone();
-                    start["timestamp"] = Value::Null;
-                    write_event(&mut writer, &Event::new("audio-start", start)).await?;
+                    let start = json!({"rate": fmt.rate, "width": fmt.width, "channels": fmt.channels, "timestamp": null});
+                    write_event(&mut writer, &Event::new("audio-start", start.clone())).await?;
                     let chunk_bytes = CHUNK_SAMPLES * usize::from(fmt.width) * usize::from(fmt.channels);
                     for chunk in pcm.chunks(chunk_bytes.max(1)) {
-                        let mut data = audio_data.clone();
-                        data["timestamp"] = Value::Null;
-                        let ev = Event::new("audio-chunk", data).with_payload(Bytes::copy_from_slice(chunk));
+                        let ev = Event::new("audio-chunk", start.clone()).with_payload(Bytes::copy_from_slice(chunk));
                         write_event(&mut writer, &ev).await?;
                     }
                     write_event(&mut writer, &Event::new("audio-stop", json!({"timestamp": null}))).await?;

@@ -40,7 +40,7 @@ use assistant_hub_search::search::{self, SearchBackend};
 use assistant_hub_search::youtube::YouTube;
 use assistant_hub_speech::wyoming::{self, Voice};
 
-pub struct AppState {
+pub(crate) struct AppState {
     pub voice: Arc<Voice>,
     pub llm: Option<LlmProxy>,
     pub tools: Tools,
@@ -56,7 +56,7 @@ fn json_error(status: StatusCode, error: &str, message: impl Into<String>) -> Re
     (status, axum::Json(json!({"error": error, "message": message.into()}))).into_response()
 }
 
-pub fn router(state: Shared) -> Router {
+pub(crate) fn router(state: Shared) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/mcp", any(mcp))
@@ -119,7 +119,7 @@ async fn mcp(State(app): State<Shared>, method: axum::http::Method, body: Bytes)
             let batch = message.is_array();
             let messages = match &message {
                 Value::Array(list) => list.clone(),
-                other => vec![other.clone()],
+                other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_)) => vec![other.clone()],
             };
             let mut replies = Vec::new();
             for m in &messages {
@@ -129,7 +129,7 @@ async fn mcp(State(app): State<Shared>, method: axum::http::Method, body: Bytes)
             }
             let mut headers = HeaderMap::new();
             if !batch
-                && message["method"] == "initialize"
+                && message.get("method").and_then(Value::as_str) == Some("initialize")
                 && let Ok(v) = HeaderValue::from_str(&uuid::Uuid::new_v4().simple().to_string())
             {
                 headers.insert("Mcp-Session-Id", v);
@@ -249,13 +249,14 @@ async fn jellyfin_search(State(app): State<Shared>, Query(q): Query<HashMap<Stri
 const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(30);
 
 async fn serve_connection(stream: TcpStream, peer: SocketAddr, app: Shared, router: Router, shutdown: CancellationToken) {
+    #[expect(clippy::let_underscore_must_use, reason = "the connection works also without it")]
     let _ = stream.set_nodelay(true);
     let mut first = [0u8; 1];
     match tokio::time::timeout(FIRST_BYTE_TIMEOUT, stream.peek(&mut first)).await {
         Ok(Ok(1)) => {}
         _ => return,
     }
-    if first[0] == b'{' {
+    if first == *b"{" {
         tracing::debug!("wyoming connection from {peer}");
         if let Err(err) = wyoming::serve(stream, app.voice.clone()).await {
             tracing::warn!("wyoming connection from {peer} ended: {err:#}");
@@ -273,13 +274,14 @@ async fn serve_connection(stream: TcpStream, peer: SocketAddr, app: Shared, rout
         }
         () = shutdown.cancelled() => {
             conn.as_mut().graceful_shutdown();
+            #[expect(clippy::let_underscore_must_use, reason = "the shutdown does not care how a connection ends")]
             let _ = conn.await;
         }
     }
 }
 
 /// Accepts connections until `shutdown` fires.
-pub async fn run(listener: TcpListener, app: Shared, shutdown: CancellationToken) {
+pub(crate) async fn run(listener: TcpListener, app: Shared, shutdown: CancellationToken) {
     let router = router(app.clone());
     loop {
         tokio::select! {

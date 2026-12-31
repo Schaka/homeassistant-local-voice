@@ -3,6 +3,9 @@
 //! (`scripts/record-llm-fixtures.sh`). Tests change its behavior (loading,
 //! hang, error status, slow stream) and read back what the hub sent.
 
+// A test helper may fail with a panic: that is how it reports.
+#![expect(clippy::unwrap_used, clippy::indexing_slicing, clippy::let_underscore_must_use, reason = "a test helper reports a failure by a panic")]
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;

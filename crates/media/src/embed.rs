@@ -229,17 +229,19 @@ impl EmbedContext {
         let vocab = unsafe { llama.llama_model_get_vocab(self.model.model) };
         let len = i32::try_from(text.len()).context("text too long")?;
         let mut tokens = vec![0; text.len() + 8];
-        // SAFETY: tokens has room for `tokens.len()` entries.
-        let mut n = unsafe { llama.llama_tokenize(vocab, text.as_ptr().cast(), len, tokens.as_mut_ptr(), tokens.len() as i32, true, false) };
+        let room = i32::try_from(tokens.len()).context("text too long")?;
+        // SAFETY: tokens has room for `room` entries.
+        let mut n = unsafe { llama.llama_tokenize(vocab, text.as_ptr().cast(), len, tokens.as_mut_ptr(), room, true, false) };
         if n < 0 {
-            tokens.resize(n.unsigned_abs() as usize, 0);
+            tokens.resize(usize::try_from(n.unsigned_abs()).context("text too long")?, 0);
+            let room = i32::try_from(tokens.len()).context("text too long")?;
             // SAFETY: as above, with the size that llama.cpp asked for.
-            n = unsafe { llama.llama_tokenize(vocab, text.as_ptr().cast(), len, tokens.as_mut_ptr(), tokens.len() as i32, true, false) };
+            n = unsafe { llama.llama_tokenize(vocab, text.as_ptr().cast(), len, tokens.as_mut_ptr(), room, true, false) };
             if n < 0 {
                 bail!("tokenize failed");
             }
         }
-        tokens.truncate(n as usize);
+        tokens.truncate(usize::try_from(n).context("tokenize failed")?);
         tokens.truncate(self.n_ctx);
         Ok(tokens)
     }
@@ -251,18 +253,19 @@ impl EmbedContext {
             bail!("empty text");
         }
         let n = tokens.len();
+        let count = i32::try_from(n).context("text too long")?;
         // SAFETY: the batch has room for n tokens of one sequence. Every
         // pointer that is written below belongs to it, and it is freed once.
         unsafe {
-            let mut batch = llama.llama_batch_init(n as i32, 0, 1);
-            for (i, &tok) in tokens.iter().enumerate() {
+            let mut batch = llama.llama_batch_init(count, 0, 1);
+            for (position, (i, &tok)) in (0..count).zip(tokens.iter().enumerate()) {
                 *batch.token.add(i) = tok;
-                *batch.pos.add(i) = i as i32;
+                *batch.pos.add(i) = position;
                 *batch.n_seq_id.add(i) = 1;
                 **batch.seq_id.add(i) = 0;
                 *batch.logits.add(i) = 1;
             }
-            batch.n_tokens = n as i32;
+            batch.n_tokens = count;
             llama.llama_memory_clear(llama.llama_get_memory(ctx.0), true);
             let rc = if self.model.encoder_only { llama.llama_encode(ctx.0, batch) } else { llama.llama_decode(ctx.0, batch) };
             llama.llama_batch_free(batch);
@@ -274,14 +277,14 @@ impl EmbedContext {
                 bail!("llama.cpp returned no pooled embedding (pooling type of the model?)");
             }
             let full = std::slice::from_raw_parts(out, self.model.n_embd);
-            Ok(normalize(&full[..self.dims]))
+            Ok(normalize(full.get(..self.dims).context("the model gives fewer dimensions than EMBED_DIMS")?))
         }
     }
 }
 
 impl Embedder for EmbedContext {
     fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
-        let ctx = self.ctx.lock().map_err(|_| anyhow::anyhow!("embedder lock poisoned"))?;
+        let ctx = self.ctx.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         texts.iter().map(|t| self.embed_one(&ctx, t)).collect()
     }
 

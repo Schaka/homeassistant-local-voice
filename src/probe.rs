@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
@@ -26,7 +26,7 @@ async fn next(reader: &mut BufReader<tokio::net::tcp::OwnedReadHalf>) -> Result<
     tokio::time::timeout(TIMEOUT, read_event(reader)).await.context("timeout")??.context("server closed the connection")
 }
 
-pub async fn describe(addr: &str) -> Result<()> {
+pub(crate) async fn describe(addr: &str) -> Result<()> {
     let (mut r, mut w) = connect(addr).await?;
     write_event(&mut w, &Event::new("describe", json!({}))).await?;
     let ev = next(&mut r).await?;
@@ -34,7 +34,7 @@ pub async fn describe(addr: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn stt(addr: &str, wav: &Path) -> Result<()> {
+pub(crate) async fn stt(addr: &str, wav: &Path) -> Result<()> {
     let data = std::fs::read(wav)?;
     let (fmt, pcm) = audio::parse_wav(&data)?;
     let (mut r, mut w) = connect(addr).await?;
@@ -56,7 +56,7 @@ pub async fn stt(addr: &str, wav: &Path) -> Result<()> {
     }
 }
 
-pub async fn tts(addr: &str, text: &str, out: &Path) -> Result<()> {
+pub(crate) async fn tts(addr: &str, text: &str, out: &Path) -> Result<()> {
     let (mut r, mut w) = connect(addr).await?;
     write_event(&mut w, &Event::new("synthesize", json!({"text": text}))).await?;
     let start = std::time::Instant::now();
@@ -67,8 +67,8 @@ pub async fn tts(addr: &str, text: &str, out: &Path) -> Result<()> {
         let ev = next(&mut r).await?;
         match ev.kind.as_str() {
             "audio-chunk" => {
-                rate = ev.data.get("rate").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                channels = ev.data.get("channels").and_then(|v| v.as_u64()).unwrap_or(1) as u16;
+                rate = ev.data.get("rate").and_then(|v| v.as_u64()).and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
+                channels = ev.data.get("channels").and_then(|v| v.as_u64()).and_then(|v| u16::try_from(v).ok()).unwrap_or(1);
                 if ev.data.get("width").and_then(|v| v.as_u64()) != Some(2) {
                     bail!("only 16-bit audio is supported here");
                 }
@@ -86,7 +86,7 @@ pub async fn tts(addr: &str, text: &str, out: &Path) -> Result<()> {
 }
 
 /// The system prompt of `probe llm`: two devices plus `devices` filler entities.
-pub fn llm_system_prompt(devices: usize) -> String {
+pub(crate) fn llm_system_prompt(devices: usize) -> String {
     let mut prompt = String::from(
         "You are a voice assistant for a smart home. Answer in one short sentence. \
          Devices: light.kitchen 'Kitchen Light' (area: Kitchen) = off; \
@@ -105,7 +105,7 @@ pub fn llm_system_prompt(devices: usize) -> String {
 /// One chat completion with a HassTurnOn tool, the way Home Assistant's
 /// llama.cpp integration sends it. Prints the reply, the tool calls and the
 /// prompt and generation speed of llama-server.
-pub async fn llm(addr: &str, prompt: &str, devices: usize, key: Option<&str>) -> Result<()> {
+pub(crate) async fn llm(addr: &str, prompt: &str, devices: usize, key: Option<&str>) -> Result<()> {
     let base = format!("http://{addr}/llm/v1");
     let client = reqwest::Client::builder().timeout(Duration::from_secs(600)).build()?;
     let auth = |r: reqwest::RequestBuilder| match key {
@@ -113,7 +113,7 @@ pub async fn llm(addr: &str, prompt: &str, devices: usize, key: Option<&str>) ->
         None => r,
     };
     let models: serde_json::Value = auth(client.get(format!("{base}/models"))).send().await?.error_for_status()?.json().await?;
-    let model = models["data"][0]["id"].as_str().context("no model in /llm/v1/models")?.to_owned();
+    let model = models.pointer("/data/0/id").and_then(Value::as_str).context("no model in /llm/v1/models")?.to_owned();
     println!("model: {model}");
     let body = json!({
         "model": model,
@@ -133,28 +133,30 @@ pub async fn llm(addr: &str, prompt: &str, devices: usize, key: Option<&str>) ->
     });
     let start = std::time::Instant::now();
     let out: serde_json::Value = auth(client.post(format!("{base}/chat/completions")).json(&body)).send().await?.error_for_status()?.json().await?;
-    let msg = &out["choices"][0]["message"];
-    if let Some(r) = msg["reasoning_content"].as_str().filter(|r| !r.is_empty()) {
+    let msg = out.pointer("/choices/0/message").unwrap_or(&serde_json::Value::Null);
+    if let Some(r) = msg.get("reasoning_content").and_then(serde_json::Value::as_str).filter(|r| !r.is_empty()) {
         println!("reasoning: {} chars (not spoken)", r.chars().count());
     }
-    println!("content: {}", msg["content"].as_str().unwrap_or(""));
-    for call in msg["tool_calls"].as_array().into_iter().flatten() {
-        println!("tool_call: {} {}", call["function"]["name"], call["function"]["arguments"]);
+    println!("content: {}", msg.get("content").and_then(serde_json::Value::as_str).unwrap_or(""));
+    for call in msg.get("tool_calls").and_then(serde_json::Value::as_array).into_iter().flatten() {
+        let null = serde_json::Value::Null;
+        println!("tool_call: {} {}", call.pointer("/function/name").unwrap_or(&null), call.pointer("/function/arguments").unwrap_or(&null));
     }
-    let t = &out["timings"];
+    let null = serde_json::Value::Null;
+    let t = out.get("timings").unwrap_or(&null);
     println!(
         "wall {:.2} s, prompt {} tokens at {:.1} tokens/s, generation {:.1} tokens/s",
         start.elapsed().as_secs_f64(),
-        t["prompt_n"],
-        t["prompt_per_second"].as_f64().unwrap_or(0.0),
-        t["predicted_per_second"].as_f64().unwrap_or(0.0)
+        t.get("prompt_n").unwrap_or(&null),
+        t.get("prompt_per_second").and_then(serde_json::Value::as_f64).unwrap_or(0.0),
+        t.get("predicted_per_second").and_then(serde_json::Value::as_f64).unwrap_or(0.0)
     );
     Ok(())
 }
 
 /// GET /health over plain TCP. Exit code 0 only when the server answers 200
 /// and reports `"status": "ok"`.
-pub async fn healthcheck(addr: &str) -> Result<()> {
+pub(crate) async fn healthcheck(addr: &str) -> Result<()> {
     let mut stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr)).await??;
     stream.write_all(format!("GET /health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n").as_bytes()).await?;
     let mut buf = Vec::new();
@@ -164,7 +166,7 @@ pub async fn healthcheck(addr: &str) -> Result<()> {
     }
     let text = String::from_utf8_lossy(&buf);
     let body = text.split_once("\r\n\r\n").map_or("", |(_, body)| body);
-    let status = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| v["status"].as_str().map(str::to_owned)).unwrap_or_default();
+    let status = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| v.pointer("/status").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default();
     if status != "ok" {
         bail!("unhealthy: {body}");
     }
@@ -184,6 +186,7 @@ mod tests {
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut buf = [0u8; 1024];
+            #[expect(clippy::let_underscore_must_use, reason = "the fake server only takes the request off the socket")]
             let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await;
             stream.write_all(response).await.unwrap();
         });

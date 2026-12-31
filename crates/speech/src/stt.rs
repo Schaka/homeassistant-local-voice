@@ -83,7 +83,7 @@ impl SpeechToText for Parakeet {
             return Ok(String::new());
         }
         let len = c_int::try_from(samples.len()).context("audio too long")?;
-        let guard = self.ctx.lock().map_err(|_| anyhow::anyhow!("STT lock poisoned"))?;
+        let guard = self.ctx.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // SAFETY: ctx is a live context (we hold its mutex), the sample buffer
         // is valid for `len` floats during the call.
         let result = unsafe { (self.transcribe)(guard.ctx, samples.as_ptr(), len, RATE as c_int, 0) };
@@ -143,12 +143,16 @@ fn save_debug_inner(dir: &Path, pcm: &[i16], cleaned: Option<&[i16]>, text: &str
         .filter(|p| !p.to_string_lossy().ends_with("-clean.wav"))
         .collect();
     wavs.sort();
-    if wavs.len() > DEBUG_KEEP {
-        for old in &wavs[..wavs.len() - DEBUG_KEEP] {
-            let _ = std::fs::remove_file(old);
-            let _ = std::fs::remove_file(old.with_extension("txt"));
-            let _ = std::fs::remove_file(old.with_file_name(format!("{}-clean.wav", old.file_stem().unwrap_or_default().to_string_lossy())));
-        }
+    for old in wavs.iter().take(wavs.len().saturating_sub(DEBUG_KEEP)) {
+        remove_debug_file(old);
+        remove_debug_file(&old.with_extension("txt"));
+        remove_debug_file(&old.with_file_name(format!("{}-clean.wav", old.file_stem().unwrap_or_default().to_string_lossy())));
     }
     Ok(())
+}
+
+/// Removes an old debug file.
+fn remove_debug_file(path: &Path) {
+    #[expect(clippy::let_underscore_must_use, reason = "a debug file that stays or was never written does no harm")]
+    let _ = std::fs::remove_file(path);
 }

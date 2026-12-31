@@ -116,7 +116,7 @@ impl Prepared {
         let tool_calls: Vec<Value> = calls.iter().map(|c| json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}})).collect();
         let mut step = vec![json!({"role": "assistant", "content": "", "tool_calls": tool_calls})];
         for call in calls {
-            let query = serde_json::from_str::<Value>(&call.arguments).ok().and_then(|v| v["query"].as_str().map(str::to_owned)).unwrap_or_default();
+            let query = serde_json::from_str::<Value>(&call.arguments).ok().and_then(|v| v.pointer("/query").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default();
             let found = search(&query, &self.deferred);
             tracing::info!("search_tools \"{query}\" -> {} tools", found.len());
             step.push(json!({"role": "tool", "tool_call_id": call.id, "content": result_text(&found)}));
@@ -156,7 +156,7 @@ impl Deferral {
         let mut names = Vec::new();
         let mut deferred = Vec::new();
         for tool in tools.iter_mut() {
-            let Some(name) = tool["function"]["name"].as_str().map(str::to_owned) else {
+            let Some(name) = tool.pointer("/function/name").and_then(Value::as_str).map(str::to_owned) else {
                 continue;
             };
             if name == SEARCH_TOOL || !self.patterns.iter().any(|p| glob(p, &name)) {
@@ -210,9 +210,10 @@ impl Deferral {
         }
         let mut i = 0;
         while i < messages.len() {
-            let step = (messages[i]["role"] == "assistant")
-                .then(|| messages[i]["tool_calls"].as_array())
-                .flatten()
+            let step = messages
+                .get(i)
+                .filter(|m| m.pointer("/role").and_then(Value::as_str) == Some("assistant"))
+                .and_then(|m| m.pointer("/tool_calls").and_then(Value::as_array))
                 .and_then(|calls| calls.iter().find_map(|c| c["id"].as_str().and_then(|id| steps.by_call.get(id))))
                 .cloned();
             match step {
@@ -263,36 +264,31 @@ fn without_names(text: &str, names: &[String]) -> String {
             let Some(rest) = line.strip_prefix(MARK) else {
                 return line.to_owned();
             };
-            let (Some(open), Some(close)) = (rest.find(" ("), rest.rfind("):")) else {
+            let Some(((head, tail), after)) = rest.rsplit_once("):").and_then(|(body, after)| Some((body.split_once(" (")?, after))) else {
                 return line.to_owned();
             };
-            if close <= open {
-                return line.to_owned();
-            }
-            let kept: Vec<&str> = rest[open + 2..close].split(", ").filter(|n| !names.iter().any(|d| d == n.trim())).collect();
-            format!("{MARK}{} ({}{}", &rest[..open], kept.join(", "), &rest[close..])
+            let kept: Vec<&str> = tail.split(", ").filter(|n| !names.iter().any(|d| d == n.trim())).collect();
+            format!("{MARK}{head} ({}):{after}", kept.join(", "))
         })
         .collect()
 }
 
 /// `*` matches any text, everything else matches itself.
 fn glob(pattern: &str, name: &str) -> bool {
-    let parts: Vec<&str> = pattern.split('*').collect();
-    if parts.len() == 1 {
+    let Some((first, after_first)) = pattern.split_once('*') else {
         return pattern == name;
-    }
-    let (first, last) = (parts[0], parts[parts.len() - 1]);
-    if !name.starts_with(first) || name.len() < first.len() + last.len() || !name.ends_with(last) {
+    };
+    let (middle, last) = after_first.rsplit_once('*').unwrap_or(("", after_first));
+    let Some(mut rest) = name.strip_prefix(first).and_then(|rest| rest.strip_suffix(last)) else {
         return false;
-    }
-    let mut rest = &name[first.len()..name.len() - last.len()];
-    for part in &parts[1..parts.len() - 1] {
-        match rest.find(part) {
-            Some(i) => rest = &rest[i + part.len()..],
-            None => return false,
+    };
+    middle.split('*').all(|part| match rest.split_once(part) {
+        Some((_, after)) => {
+            rest = after;
+            true
         }
-    }
-    true
+        None => false,
+    })
 }
 
 /// The words of a tool name and description, lower case. "HassMediaPause"
@@ -324,7 +320,7 @@ fn words(text: &str) -> Vec<String> {
 /// The first five letters, so that "pause" finds "pauses" and "timer" "timers".
 fn stem(word: &str) -> &str {
     let end = word.char_indices().nth(5).map_or(word.len(), |(i, _)| i);
-    &word[..end]
+    word.get(..end).unwrap_or(word)
 }
 
 /// The deferred tools that match the query, the best first.

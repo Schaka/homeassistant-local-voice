@@ -176,7 +176,7 @@ mod tests {
         let long = "word ".repeat(400);
         let d = document(&json!({"Type": "Movie", "Id": "m", "Name": "X", "Overview": long})).unwrap();
         assert!(d.text.len() < 900);
-        assert!(d.text.ends_with("….") || d.text.ends_with('…'), "{}", &d.text[d.text.len() - 10..]);
+        assert!(d.text.ends_with("….") || d.text.ends_with('…'), "{}", d.text);
     }
 
     #[test]

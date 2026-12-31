@@ -11,7 +11,7 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 /// (block size, bytes per block) of the ggml tensor types.
 fn type_size(t: u32) -> Option<(u64, u64)> {
@@ -64,7 +64,7 @@ struct Reader<R> {
 impl<R: Read + Seek> Reader<R> {
     fn bytes<const N: usize>(&mut self) -> Result<[u8; N]> {
         let mut b = [0; N];
-        self.inner.read_exact(&mut b).map_err(|_| anyhow::anyhow!("header truncated"))?;
+        self.inner.read_exact(&mut b).context("header truncated")?;
         Ok(b)
     }
     fn u32(&mut self) -> Result<u32> {
@@ -74,7 +74,7 @@ impl<R: Read + Seek> Reader<R> {
         Ok(u64::from_le_bytes(self.bytes()?))
     }
     fn skip(&mut self, n: u64) -> Result<()> {
-        let n = i64::try_from(n).map_err(|_| anyhow::anyhow!("bad length"))?;
+        let n = i64::try_from(n).context("bad length")?;
         self.inner.seek_relative(n)?;
         Ok(())
     }
@@ -83,8 +83,8 @@ impl<R: Read + Seek> Reader<R> {
         if len > 1 << 20 {
             bail!("string length {len} is not plausible");
         }
-        let mut s = vec![0; len as usize];
-        self.inner.read_exact(&mut s).map_err(|_| anyhow::anyhow!("header truncated"))?;
+        let mut s = vec![0; usize::try_from(len).context("bad length")?];
+        self.inner.read_exact(&mut s).context("header truncated")?;
         Ok(s)
     }
     fn skip_value(&mut self, t: u32) -> Result<()> {
@@ -150,7 +150,8 @@ pub fn expected_min_size(path: &Path) -> Result<u64> {
         match scalar_size(t) {
             Some(n) if key == b"general.alignment" => {
                 let mut buf = [0u8; 8];
-                r.inner.read_exact(&mut buf[..n as usize])?;
+                let value = buf.get_mut(..usize::try_from(n).context("bad alignment")?).context("general.alignment is wider than 8 bytes")?;
+                r.inner.read_exact(value)?;
                 alignment = u64::from_le_bytes(buf).max(1);
             }
             _ => r.skip_value(t)?,

@@ -169,9 +169,10 @@ impl SearchBackend for SearXngBackend {
 /// pages first ("who won the last football world cup" found only overview
 /// pages; with "2026" appended, all top results named the 2026 winner).
 static RECENCY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(last|latest|newest|recent|recently|current|currently|now|today|tonight|yesterday|this (year|week|month|season)|who (is|are) the|still)\b").unwrap()
+    Regex::new(r"(?i)\b(last|latest|newest|recent|recently|current|currently|now|today|tonight|yesterday|this (year|week|month|season)|who (is|are) the|still)\b")
+        .expect("the pattern is a constant of this file")
 });
-static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(19|20)\d{2}\b").unwrap());
+static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(19|20)\d{2}\b").expect("the pattern is a constant of this file"));
 
 /// Makes a query about recent events name the current year. No year: append
 /// it. An older year: replace it, because small models put the year of their

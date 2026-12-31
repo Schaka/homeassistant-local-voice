@@ -237,7 +237,7 @@ pub fn split_episode(query: &str) -> (String, Option<u32>, Option<u32>) {
     let season = number_after("season");
     let episode = number_after("episode");
     let cut = [season.map(|(i, _)| i), episode.map(|(i, _)| i)].into_iter().flatten().min().unwrap_or(words.len());
-    (words[..cut].join(" "), season.map(|(_, n)| n), episode.map(|(_, n)| n))
+    (words.into_iter().take(cut).collect::<Vec<_>>().join(" "), season.map(|(_, n)| n), episode.map(|(_, n)| n))
 }
 
 pub struct Jellyfin {
@@ -292,13 +292,14 @@ impl Jellyfin {
             query.push(("Ids", ids));
         }
         let page: Value = self.get("/Items", &query).await?;
-        let items = page["Items"].as_array().cloned().unwrap_or_default();
-        let total = page["TotalRecordCount"].as_u64().unwrap_or(0) as usize;
+        let items = page.pointer("/Items").and_then(Value::as_array).cloned().unwrap_or_default();
+        let total = usize::try_from(page.pointer("/TotalRecordCount").and_then(Value::as_u64).unwrap_or(0)).unwrap_or(usize::MAX);
         Ok((items, total))
     }
 
     /// Uses the media index for the semantic stage of the search.
     pub fn attach_media(&self, media: std::sync::Arc<crate::MediaIndex>) {
+        #[expect(clippy::let_underscore_must_use, reason = "the first index stays")]
         let _ = self.media.set(media);
     }
 
@@ -430,7 +431,7 @@ impl Jellyfin {
         let user = user.filter(|u| !u.is_empty()).map(str::to_owned).or(from_session).unwrap_or_else(|| self.cfg.user.clone());
         let user_id = self.user_id(&user).await?;
         let info: Value = self.get("/System/Info/Public", &[]).await?;
-        let server_id = info["Id"].as_str().unwrap_or_default().to_owned();
+        let server_id = info.pointer("/Id").and_then(Value::as_str).unwrap_or_default().to_owned();
         let (words, season, episode) = split_episode(query);
         if words.is_empty() {
             return Ok(None);

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use anyhow::Context;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
 
@@ -53,7 +54,7 @@ impl Gpu {
     }
 
     pub async fn acquire(&self) -> anyhow::Result<OwnedMutexGuard<()>> {
-        tokio::time::timeout(LOCK_TIMEOUT, self.lock.clone().lock_owned()).await.map_err(|_| anyhow::anyhow!("GPU busy (previous STT/TTS request still running)"))
+        tokio::time::timeout(LOCK_TIMEOUT, self.lock.clone().lock_owned()).await.context("GPU busy (previous STT/TTS request still running)")
     }
 
     pub fn success(&self, engine: Speech) {
@@ -103,7 +104,7 @@ pub fn parse_device_list(output: &str) -> Vec<String> {
         .lines()
         .filter_map(|line| line.trim().split_once(':'))
         .map(|(name, _)| name.trim())
-        .filter(|name| name.starts_with("Vulkan") && name[6..].chars().all(|c| c.is_ascii_digit()))
+        .filter(|name| name.strip_prefix("Vulkan").is_some_and(|number| number.chars().all(|c| c.is_ascii_digit())))
         .map(str::to_owned)
         .collect()
 }

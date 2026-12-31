@@ -8,6 +8,8 @@
 //! puts them. bindgen also writes layout checks, so a struct that changed
 //! between llama.cpp versions fails at compile time, not at runtime.
 
+#![expect(clippy::panic, reason = "a build script fails the build by a panic")]
+
 use std::env;
 use std::path::{Path, PathBuf};
 
@@ -38,7 +40,11 @@ fn generate(header: &Path, includes: &[PathBuf], library: &str, functions: &str,
     for dir in includes {
         builder = builder.clang_arg(format!("-I{}", dir.display()));
     }
-    builder.generate().unwrap_or_else(|e| panic!("bindgen failed for {}: {e}", header.display())).write_to_file(out).expect("write bindings");
+    let bindings = builder.generate().unwrap_or_else(|e| panic!("bindgen failed for {}: {e}", header.display())).to_string();
+    // bindgen marks its layout checks with `allow`, which the lint table refuses, also below an
+    // `expect` of the module that includes the file.
+    let bindings: Vec<&str> = bindings.lines().filter(|line| !line.trim_start().starts_with("#[allow(clippy::")).collect();
+    std::fs::write(out, bindings.join("\n")).expect("write bindings");
 }
 
 fn main() {
