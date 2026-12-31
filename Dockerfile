@@ -124,7 +124,7 @@ RUN git clone -q --filter=blob:none https://github.com/searxng/searxng.git /opt/
 
 # ============================================================================
 # assistant-hub (Rust). cargo-chef builds the dependencies in their own layer,
-# so a code change rebuilds only the crate itself.
+# so a code change rebuilds only the workspace crates.
 # ============================================================================
 FROM lukemathwalker/cargo-chef:${CARGO_CHEF_VERSION}-rust-${RUST_VERSION}-slim-${DEBIAN_VERSION} AS chef
 WORKDIR /src

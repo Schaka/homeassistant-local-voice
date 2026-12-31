@@ -113,7 +113,7 @@ The Dockerfile has these stages, all on Debian 13 "trixie":
 2. parakeet.cpp and llama.cpp as prebuilt Vulkan releases. ik_llama.cpp from source at a pinned commit with the patches of `patches/ik_llama.cpp`, as one binary for any CPU with AVX2 and FMA (`scripts/build-ik-llama.sh`). `libweya_nc.so` of Hush from source at a pinned commit, and its model bundle at a pinned revision with a SHA-256 check.
 3. The default STT and TTS models.
 4. SearXNG at a pinned commit, with its packages in `/opt/searxng/lib` for Python 3.13.
-5. `assistant-hub` with cargo-chef (pinned image tag). Its `crates/media/build.rs` reads the llama.cpp headers of stage 2: the dependencies build in their own cached layer, so a code change rebuilds only the crate.
+5. `assistant-hub` with cargo-chef (pinned image tag). Its `crates/media/build.rs` reads the llama.cpp headers of stage 2: the dependencies build in their own cached layer, so a code change rebuilds only the workspace crates.
 6. Runtime: `debian:trixie-slim` with Mesa Vulkan drivers (RADV, ANV), `libpython3.13` (for the embedded SearXNG) and `tini`. There is no Python interpreter binary, no pip and no compiler in the image.
 
 `docker-bake.hcl` holds every pinned version. `docker buildx bake final` locally builds the same image as CI.

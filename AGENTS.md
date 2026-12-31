@@ -19,7 +19,7 @@ You get one of two tasks. Read the matching section.
 
 ### Commands
 
-The crate links Python through PyO3 (for the embedded SearXNG). Install the Python development headers. If the default Python is not 3.13, set `PYO3_PYTHON` to an installed Python 3. `crates/media/build.rs` needs libclang and the llama.cpp headers.
+The crate `search` links Python through PyO3 (for the embedded SearXNG). Install the Python development headers. If the default Python is not 3.13, set `PYO3_PYTHON` to an installed Python 3. `crates/media/build.rs` needs libclang and the llama.cpp headers.
 
 ```bash
 ./scripts/fetch-llama-headers.sh   # once, llama.cpp headers to target/
