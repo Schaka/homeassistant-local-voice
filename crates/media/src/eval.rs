@@ -140,7 +140,7 @@ async fn eval_real_library() {
     }
     let started = std::time::Instant::now();
     media.full_sync().await.unwrap();
-    println!("sync: {:.0} s, {}", started.elapsed().as_secs_f64(), media.status());
+    println!("sync: {:.0} s, {}", started.elapsed().as_secs_f64(), serde_json::to_string(&media.status()).unwrap());
     jf.attach_media(media.clone());
 
     let mut by_cat: std::collections::BTreeMap<String, (usize, usize)> = Default::default();

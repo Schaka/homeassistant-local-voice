@@ -24,7 +24,7 @@ fn decode_sample(bytes: &[u8]) -> i32 {
 }
 
 /// The sample, held at the ends of the 16-bit range.
-pub fn saturate_i16(v: i32) -> i16 {
+fn saturate_i16(v: i32) -> i16 {
     i16::try_from(v).unwrap_or(if v < 0 { i16::MIN } else { i16::MAX })
 }
 

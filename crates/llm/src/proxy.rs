@@ -914,6 +914,9 @@ mod tests {
         // No line, no user message, no JSON: unchanged.
         assert!(area_to_user_message(br#"{"messages":[{"role":"system","content":"Intro"},{"role":"user","content":"x"}]}"#).is_none());
         assert!(area_to_user_message(br#"{"messages":[{"role":"system","content":"You are in area A (floor B) x."}]}"#).is_none());
+        // A first mention inside a sentence keeps the message as it is.
+        let quoted = br#"{"messages":[{"role":"system","content":"Never say You are in area x.\nYou are in area A (floor B) y."},{"role":"user","content":"x"}]}"#;
+        assert!(area_to_user_message(quoted).is_none());
         assert!(area_to_user_message(b"nope").is_none());
     }
 

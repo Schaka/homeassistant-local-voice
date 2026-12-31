@@ -295,7 +295,8 @@ impl Embedder for EmbedContext {
 
 impl Drop for EmbedContext {
     fn drop(&mut self) {
-        if let Ok(ctx) = self.ctx.lock() {
+        {
+            let ctx = self.ctx.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             // SAFETY: freed once, before the model (the Arc is still held).
             unsafe { self.model.llama.llama_free(ctx.0) };
         }

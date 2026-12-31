@@ -152,9 +152,9 @@ async fn full_sync_embeds_only_new_and_changed_items() {
     ix.full_sync().await.unwrap();
     assert_eq!(emb.calls.load(Ordering::SeqCst), 8);
     let status = ix.status();
-    assert_eq!(status["movies"], 3);
-    assert_eq!(status["episodes"], 2);
-    assert_eq!(status["status"]["state"], "ready");
+    assert_eq!(status.movies, 3);
+    assert_eq!(status.episodes, 2);
+    assert_eq!(status.status, State::Ready);
 }
 
 #[tokio::test]
@@ -315,7 +315,7 @@ async fn websocket_changes_reach_the_index() {
         }
     }
     cancel.cancel();
-    #[expect(clippy::let_underscore_must_use, reason = "the task was aborted")]
+    #[expect(clippy::let_underscore_must_use, reason = "the task ends after the cancel, with no result to check")]
     let _ = task.await;
     assert!(ok, "the WebSocket change was not applied");
     assert!(auth_seen.lock().unwrap().contains("Token=\"key\""));

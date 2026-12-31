@@ -108,7 +108,8 @@ impl SpeechToText for Parakeet {
 
 impl Drop for Parakeet {
     fn drop(&mut self) {
-        if let Ok(guard) = self.ctx.lock() {
+        {
+            let guard = self.ctx.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             // SAFETY: the context is freed once, while the library is still loaded.
             unsafe { (self.free)(guard.ctx) };
         }

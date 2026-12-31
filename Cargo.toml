@@ -51,6 +51,7 @@ tempfile = "3.27.0"
 [workspace.lints.rust]
 # A crate shows only what another crate uses. An item for its own crate is pub(crate).
 unreachable_pub = "deny"
+unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 allow_attributes = "deny"

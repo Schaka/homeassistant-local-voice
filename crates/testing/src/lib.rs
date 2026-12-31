@@ -5,7 +5,8 @@
 
 #![cfg_attr(not(test), deny(clippy::too_many_lines))]
 // A test helper may fail with a panic: that is how it reports.
-#![expect(clippy::unwrap_used, clippy::indexing_slicing, clippy::let_underscore_must_use, reason = "a test helper reports a failure by a panic")]
+#![expect(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test helper reports a failure by a panic")]
+#![expect(clippy::let_underscore_must_use, reason = "a slot file that the fake server cannot write fails the test that reads it")]
 
 use std::collections::HashMap;
 use std::path::Path;

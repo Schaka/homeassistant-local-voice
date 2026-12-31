@@ -53,7 +53,7 @@ use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use regex::Regex;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::jellyfin::Jellyfin;
@@ -108,6 +108,19 @@ pub enum State {
     Indexing { done: usize, total: usize },
     Ready,
     Failed { error: String },
+}
+
+/// The answer of `/media/status`.
+#[derive(Debug, Serialize)]
+pub struct Status {
+    pub status: State,
+    pub series: usize,
+    pub movies: usize,
+    pub episodes: usize,
+    pub last_full_sync: Option<String>,
+    pub model: String,
+    pub dims: usize,
+    pub gate: Gate,
 }
 
 /// The result of a semantic search. `accepted` says whether it passed the gate.
@@ -348,9 +361,7 @@ impl MediaIndex {
         if removed > 0 && !embedded {
             self.save()?;
         }
-        if let Ok(mut t) = self.last_full_sync.lock() {
-            *t = Some(SystemTime::now());
-        }
+        *self.last_full_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SystemTime::now());
         self.set_state(State::Ready);
         Ok(())
     }
@@ -433,23 +444,15 @@ impl MediaIndex {
         Ok(gate(&hits, &ix, episodes, self.cfg.gate))
     }
 
-    pub fn status(&self) -> Value {
+    pub fn status(&self) -> Status {
         let (series, movies, episodes) = self.index.read().map(|ix| (ix.count(Kind::Series), ix.count(Kind::Movie), ix.count(Kind::Episode))).unwrap_or_default();
-        let last = self
+        let last_full_sync = self
             .last_full_sync
             .lock()
-            .ok()
-            .and_then(|t| *t)
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .and_then(|t| jiff::Timestamp::try_from(t).ok())
             .map(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%dT%H:%M:%S%:z").to_string());
-        json!({
-            "status": self.state(),
-            "series": series, "movies": movies, "episodes": episodes,
-            "last_full_sync": last,
-            "model": self.cfg.model.display().to_string(),
-            "dims": self.cfg.dims,
-            "gate": self.cfg.gate,
-        })
+        Status { status: self.state(), series, movies, episodes, last_full_sync, model: self.cfg.model.display().to_string(), dims: self.cfg.dims, gate: self.cfg.gate }
     }
 
     /// Follows Jellyfin's WebSocket and forwards library changes.

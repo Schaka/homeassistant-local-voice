@@ -23,7 +23,8 @@
 //!
 //! The tests share one port at a time, so run them with one thread.
 
-#![expect(clippy::unwrap_used, clippy::indexing_slicing, clippy::let_underscore_must_use, clippy::panic, reason = "a test reports a failure by a panic")]
+#![expect(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "a test reports a failure by a panic")]
+#![expect(clippy::let_underscore_must_use, reason = "a test stops its engine as well as it can, and a warm-up request has no result to check")]
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};

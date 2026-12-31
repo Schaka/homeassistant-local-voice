@@ -104,10 +104,12 @@ pub(crate) fn reply_is_empty(body: &[u8]) -> bool {
     message["content"].as_str().is_none_or(|s| s.trim().is_empty()) && message["tool_calls"].as_array().is_none_or(Vec::is_empty)
 }
 
-/// Splits `text` in front of the first `mark` that starts a line.
+/// Splits `text` in front of the first `mark`. `None` if that one does not start
+/// a line, because it is then a part of a sentence.
 fn split_at_line_start<'a>(text: &'a str, mark: &str) -> Option<(&'a str, &'a str)> {
-    let at = text.match_indices(mark).map(|(at, _)| at).find(|&at| at == 0 || text.get(..at).is_some_and(|before| before.ends_with('\n')))?;
-    text.split_at_checked(at)
+    let at = text.find(mark)?;
+    let (before, after) = text.split_at_checked(at)?;
+    (before.is_empty() || before.ends_with('\n')).then_some((before, after))
 }
 
 /// The request body with `chat_template_kwargs.enable_thinking` off. `None`
